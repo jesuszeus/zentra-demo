@@ -42,6 +42,7 @@
 
   Z.acc.cobrar = function (fid) {
     const f = S.factura(fid), P = S.s.params;
+    if (f.pagador && f.pagador !== 'Paciente') return Z.facExtra.cobrarSeguro(f);
     if (!P.cajaAbierta) { U.toast('La caja está cerrada. Ábrala en la pestaña Caja del día.', 'err'); return; }
     U.modal({
       title: 'Cobrar ' + f.id, icon: 'banknote',
@@ -118,7 +119,7 @@
       const abiertas = s.cuentas.filter(c => c.estado === 'Abierta' && c.items.length);
       const porCobrar = s.facturas.filter(f => f.estado === 'Por cobrar');
       const pagadasHoy = s.facturas.filter(f => f.estado === 'Pagada' && f.fecha.slice(0, 10) === hoy);
-      const porMedio = {}; pagadasHoy.forEach(f => f.pagos.forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
+      const porMedio = {}; pagadasHoy.forEach(f => f.pagos.filter(p => !/^(Pago de aseguradora|Retención)/.test(p.medio)).forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
       const focus = Z.views.facturacion.focus; Z.views.facturacion.focus = null;
       if (focus) tab = 'cobrar';
 
@@ -130,7 +131,7 @@
           ${U.kpi('Caja 01', P.cajaAbierta ? 'Abierta' : 'Cerrada', P.cajaAbierta ? 'lock-open' : 'lock', P.cajaAbierta ? 'blue' : 'red', 'Próximo control 00-' + String(P.nextControl).padStart(6, '0'))}
         </div>
         <div class="flex flex-wrap items-end justify-between gap-3">
-          ${U.tabs('fac', [{ id: 'cobrar', label: 'Cuentas y cobro', icon: 'wallet' }, { id: 'facturas', label: 'Facturas emitidas', icon: 'receipt' }, { id: 'caja', label: 'Caja del día', icon: 'calculator' }], tab)}
+          ${U.tabs('fac', [{ id: 'cobrar', label: 'Cuentas y cobro', icon: 'wallet' }, { id: 'facturas', label: 'Facturas emitidas', icon: 'receipt' }, { id: 'caja', label: 'Caja del día', icon: 'calculator' }].concat(Z.facExtra.tabList), tab)}
           <button class="btn-primary btn-sm mb-1" data-act="directa">${U.icon('file-plus')} Factura directa</button>
         </div>
         <div id="fac-body"></div>`;
@@ -154,7 +155,7 @@
             <td class="text-xs">${h(f.pagos.map(p => p.medio).join(' + ') || '—')}</td><td>${U.badge(f.estado)}${f.anulacion ? `<div class="mono">${h(f.anulacion.nc)}</div>` : ''}</td>
             <td>${U.rowActions([{ act: 'ticket', id: f.id, icon: 'eye', title: 'Ver comprobante' }, f.estado !== 'Anulada' && { act: 'anular', id: f.id, icon: 'ban', title: 'Anular' }])}</td></tr>`), 'Sin facturas'),
           { icon: 'receipt', flush: true, right: `<button class="btn-ghost btn-sm" data-act="libro">${U.icon('book-open')} Libro de ventas</button>` });
-      } else {
+      } else if (tab === 'caja') {
         const ultimo = s.cierres[0];
         body.innerHTML = `<div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
           ${U.card('Arqueo por medio de pago', U.table(['Medio', { t: 'USD', cls: 'num' }, { t: 'Equivalente Bs', cls: 'num' }],
@@ -171,11 +172,12 @@
             ${P.cajaAbierta ? `<button class="btn-danger w-full mt-2" data-act="cerrar">${U.icon('lock')} Cerrar caja</button>` : `<button class="btn-ok w-full mt-2" data-act="abrircaja">${U.icon('lock-open')} Abrir caja</button>`}
           </div>`, { icon: 'lock' })}
         </div>`;
-      }
+      } else { Z.facExtra.render(tab, body); }
 
       root.onclick = (e) => {
         const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab.split(':')[1]; return Z.app.refresh(); }
         const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id;
+        if (Z.facExtra.act(b, id)) return;
         ({
           facturar: () => Z.acc.facturar(id),
           cobrar: () => Z.acc.cobrar(id),
@@ -184,7 +186,7 @@
           filtro: () => { filtro = id; Z.app.refresh(); },
           ver: () => { Z.views.pacientes.select(id); Z.app.go('pacientes'); },
           ticket: () => Z.acc.ticket(id),
-          libro: () => U.soon('el libro de ventas se exporta en Excel y PDF'),
+          libro: () => { tab = 'libros'; Z.app.refresh(); },
           cerrar: () => U.confirm('Cerrar caja', 'Se genera el arqueo del día por medio de pago y se registra en la bitácora.', () => {
             const c = S.cerrarCaja();
             U.modal({ title: 'Cierre de caja', icon: 'lock', body: `<div class="space-y-2 text-sm">${Object.entries(c.porMedio).map(([m, v]) => `<div class="flex justify-between"><span>${h(m)}</span><b>${F.usd(v)}</b></div>`).join('')}

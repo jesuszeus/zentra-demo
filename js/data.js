@@ -9,7 +9,7 @@ window.Z = window.Z || {};
 
   Z.seedFactory = function () {
     const st = {
-      params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, cajaAbierta: true,
+      params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, nextND: 2, nextTal: 8, fiscal: { contingencia: false, impresora: 'Epson LX-350 (matriz de punto)', ultimaPrueba: null }, cajaAbierta: true,
         razon: "Policlínica D'Empaire (demo)", rif: 'J-00000000-0', direccion: 'Maracaibo, estado Zulia' },
       seq: { cot: 0, cp: 2, pac: 1013, cta: 2041, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
 
@@ -74,6 +74,7 @@ window.Z = window.Z || {};
         { fecha: dt(0, 6, 0), titulo: 'Bajo mínimo: Enoxaparina 40 mg', texto: 'Existencia 12, mínimo 25. Hay una requisición por aprobar.', icon: 'alert-triangle', vista: 'inventario', leida: false }
       ],
       notasCredito: [],
+      notasDebito: [{ id: 'ND-0001', factura: 'F-001248', fecha: dt(0, 10, 5), concepto: 'Diferencial cambiario', monto: 2.5 }],
 
       medicos: [
         { id: 'M1', nombre: 'Dr. Luis Paz', esp: 'Medicina interna', cons: 'C-101' },
@@ -216,6 +217,8 @@ window.Z = window.Z || {};
       ],
 
       facturas: [
+        { id: 'F-001247', control: '00-012447', fiscal: 'Confirmada', fecha: dt(-3, 11, 15), pac: 'P-1001', cuenta: 'C-2030', items: [{ desc: 'Consulta especializada', qty: 1, precio: 40, iva: false }, { desc: 'Hematología completa', qty: 1, precio: 12, iva: false }], subtotal: 52, descPct: 0, descMonto: 0, ivaMonto: 0, total: 52, tasa: 248.35, igtf: 0, estado: 'Por cobrar', pagos: [], pagador: 'Seguros Horizonte' },
+        { id: 'F-001246', control: 'TAL-00007', fiscal: 'Contingencia', fecha: dt(0, 7, 50), pac: 'P-1005', cuenta: 'C-2029', items: [{ desc: 'Consulta especializada', qty: 1, precio: 40, iva: false }], subtotal: 40, descPct: 0, descMonto: 0, ivaMonto: 0, total: 40, tasa: 248.35, igtf: 1.2, estado: 'Pagada', pagos: [{ medio: 'Efectivo USD', usd: 40 }], pagador: 'Paciente' },
         { id: 'F-001248', control: '00-012448', fecha: dt(0, 8, 20), pac: 'P-1003', cuenta: 'C-2033', items: [{ desc: 'Consulta especializada', qty: 1, precio: 40, iva: false }, { desc: 'Ecografía abdominal', qty: 1, precio: 45, iva: false }], subtotal: 85, ivaMonto: 0, total: 85, tasa: 248.35, igtf: 2.55, estado: 'Pagada', pagos: [{ medio: 'Efectivo USD', usd: 85 }] },
         { id: 'F-001249', control: '00-012449', fecha: dt(0, 9, 5), pac: 'P-1011', cuenta: 'C-2034', items: [{ desc: 'Consulta especializada', qty: 1, precio: 40, iva: false }, { desc: 'Rayos X de tórax PA', qty: 1, precio: 25, iva: false }], subtotal: 65, ivaMonto: 0, total: 65, tasa: 248.35, igtf: 0, estado: 'Pagada', pagos: [{ medio: 'Pago móvil Bs', usd: 65 }] },
         { id: 'F-001250', control: '00-012450', fecha: dt(0, 9, 48), pac: 'P-1012', cuenta: 'C-2035', items: [{ desc: 'Consulta especializada', qty: 1, precio: 40, iva: false }, { desc: 'Hematología completa', qty: 1, precio: 12, iva: false }], subtotal: 52, ivaMonto: 0, total: 52, tasa: 248.35, igtf: 0, estado: 'Pagada', pagos: [{ medio: 'Punto de venta Bs', usd: 52 }] }

@@ -219,7 +219,8 @@
     _emitir(pacId, cuentaId, items, opts) {
       opts = opts || {};
       const t = S.totales(items, opts.descuento), P = S.s.params;
-      const f = { id: 'F-' + pad(P.nextFactura++, 6), control: '00-' + pad(P.nextControl++, 6), fecha: now(), pac: pacId, cuenta: cuentaId,
+      const cont = P.fiscal && P.fiscal.contingencia;
+      const f = { id: 'F-' + pad(P.nextFactura++, 6), control: cont ? 'TAL-' + pad(P.nextTal++, 5) : '00-' + pad(P.nextControl++, 6), fiscal: cont ? 'Contingencia' : 'Confirmada', fecha: now(), pac: pacId, cuenta: cuentaId,
         items: items.map(i => ({ desc: i.desc, qty: i.qty, precio: i.precio, iva: i.iva })), subtotal: t.subtotal, descPct: +opts.descuento || 0, descMonto: t.descMonto,
         ivaMonto: t.ivaMonto, ivaPct: P.iva, total: +t.total.toFixed(2), tasa: P.tasaBCV, igtf: 0, estado: 'Por cobrar', pagos: [], pagador: opts.pagador || 'Paciente' };
       S.s.facturas.unshift(f);
@@ -256,6 +257,47 @@
       S.tx('Factura ' + f.id + ' anulada · ' + nc, ['Facturación', 'Fiscal SENIAT', 'Caja', 'Bitácora'], f.id);
       S.emit(); return nc;
     },
+    setContingencia(on) {
+      S.s.params.fiscal.contingencia = !!on;
+      S.audit('Fiscal', on ? 'Modo contingencia activado (talonario)' : 'Modo contingencia desactivado', 'FISCAL');
+      S.tx(on ? 'Contingencia fiscal activada' : 'Contingencia fiscal desactivada', ['Fiscal SENIAT', 'Facturación', 'Bitácora'], 'FISCAL');
+      S.emit();
+    },
+    pruebaFiscal() {
+      S.s.params.fiscal.ultimaPrueba = now();
+      S.audit('Fiscal', 'Prueba de impresión en la impresora fiscal', 'FISCAL'); S.emit();
+    },
+    conciliarFiscal(fid) {
+      const f = S.factura(fid), P = S.s.params;
+      if (f.fiscal !== 'Contingencia') S.err('La factura ya está conciliada');
+      f.talonario = f.control; f.control = '00-' + pad(P.nextControl++, 6); f.fiscal = 'Confirmada';
+      S.audit('Fiscal', 'Talonario ' + f.talonario + ' conciliado → control ' + f.control, fid);
+      S.tx('Factura ' + fid + ' conciliada con el SENIAT', ['Fiscal SENIAT', 'Facturación', 'Bitácora'], fid);
+      S.emit();
+    },
+    notaDebito(fid, concepto, monto) {
+      const f = S.factura(fid); monto = +monto;
+      if (!f || f.estado === 'Anulada') S.err('Seleccione una factura vigente');
+      if (!concepto) S.err('Indique el concepto');
+      if (!(monto > 0)) S.err('Monto inválido');
+      const nd = { id: 'ND-' + pad(S.s.params.nextND++, 4), factura: fid, fecha: now(), concepto, monto };
+      S.s.notasDebito.unshift(nd);
+      S.audit('Facturación', 'Nota de débito ' + nd.id + ' sobre ' + fid + ': ' + concepto, nd.id);
+      S.tx('Nota de débito ' + nd.id + ' · ' + '$' + monto.toFixed(2), ['Facturación', 'Fiscal SENIAT', 'Bitácora'], nd.id);
+      S.emit(); return nd;
+    },
+    cobrarSeguro(fid, retencion, ref) {
+      const f = S.factura(fid); retencion = +retencion || 0;
+      if (!f || f.estado !== 'Por cobrar') S.err('La factura no está por cobrar');
+      if (retencion < 0 || retencion > f.total) S.err('La retención no puede superar el total');
+      f.retencion = retencion;
+      f.pagos = [{ medio: 'Pago de aseguradora', usd: +(f.total - retencion).toFixed(2), ref }];
+      if (retencion) f.pagos.push({ medio: 'Retención ' + f.pagador, usd: retencion, ref });
+      f.estado = 'Pagada';
+      S.audit('Facturación', 'Cobro a ' + f.pagador + ' · neto $' + (f.total - retencion).toFixed(2) + (retencion ? ' · retención $' + retencion.toFixed(2) : ''), fid);
+      S.tx('Factura ' + fid + ' cobrada a ' + f.pagador, ['Facturación', 'Aseguradoras', 'Caja', 'Bitácora'], fid);
+      S.emit();
+    },
     cobrar(facturaId, divisaUSD, medioDivisa, medioBs) {
       const f = S.factura(facturaId);
       if (!f || f.estado !== 'Por cobrar') S.err('La factura no está por cobrar');
@@ -274,7 +316,7 @@
     cerrarCaja() {
       const pagadas = S.s.facturas.filter(f => f.estado === 'Pagada' && f.fecha.slice(0, 10) === hoy());
       const porMedio = {};
-      pagadas.forEach(f => f.pagos.forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
+      pagadas.forEach(f => f.pagos.filter(p => !/^(Pago de aseguradora|Retención)/.test(p.medio)).forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
       const igtf = pagadas.reduce((a, f) => a + (f.igtf || 0), 0);
       const cierre = { fecha: now(), facturas: pagadas.length, porMedio, igtf, total: pagadas.reduce((a, f) => a + f.total, 0), user: S.user() };
       S.s.cierres.unshift(cierre); S.s.params.cajaAbierta = false;
