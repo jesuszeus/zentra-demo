@@ -339,44 +339,110 @@
     aprobarRequisicion(id) {
       const r = S.s.requisiciones.find(x => x.id === id);
       if (!r || r.estado !== 'Por aprobar') S.err('La requisición no está por aprobar');
-      const p0 = S.prod(r.items[0].prod);
-      const almDest = { Pabellón: 'PAB', Farmacia: 'FAR', Cocina: 'COC' }[r.depto] || 'CEN';
-      const oc = { id: 'OC-' + pad(++S.s.seq.oc, 4), fecha: hoy(), prov: p0.prov, req: r.id, alm: almDest,
-        items: r.items.map(i => ({ prod: i.prod, qty: i.qty, costo: +(S.prod(i.prod).precio * 0.68).toFixed(2) })), estado: 'Enviada' };
-      S.s.ordenes.unshift(oc); r.estado = 'Convertida'; r.oc = oc.id;
-      S.audit('Compras', 'Requisición aprobada y convertida en ' + oc.id, r.id);
-      S.tx('Orden ' + oc.id + ' enviada a ' + S.prov(oc.prov).nombre, ['Compras', 'Proveedores', 'Notificaciones', 'Bitácora'], oc.id);
-      S.notificar('Orden ' + oc.id + ' enviada', 'Se envió por correo a ' + S.prov(oc.prov).nombre + '.', 'send', 'compras');
-      S.emit(); return oc;
+      const antes = S.s.cotizaciones.length;
+      Z.cotizar(S.s, r);
+      const n = S.s.cotizaciones.length - antes;
+      if (!n) S.err('Ningún proveedor ofrece todos los productos de la requisición');
+      r.estado = 'En cotización';
+      S.audit('Compras', 'Requisición aprobada · ' + n + ' cotizaciones solicitadas', id);
+      S.tx('Requisición ' + id + ' aprobada · cotizaciones a ' + n + ' proveedores', ['Compras', 'Proveedores', 'Notificaciones', 'Bitácora'], id);
+      S.notificar('Cotizaciones solicitadas', 'Se pidió cotización a ' + n + ' proveedores para ' + id + '.', 'send', 'compras');
+      S.emit(); return n;
     },
     rechazarRequisicion(id, motivo) {
       const r = S.s.requisiciones.find(x => x.id === id);
+      if (r.estado !== 'Por aprobar') S.err('Solo se rechazan requisiciones por aprobar');
       if (!motivo) S.err('Indique el motivo');
       r.estado = 'Rechazada'; r.motivo = motivo;
       S.audit('Compras', 'Requisición rechazada: ' + motivo, id);
       S.tx('Requisición ' + id + ' rechazada', ['Compras', 'Notificaciones', 'Bitácora'], id);
       S.emit();
     },
+    totalCot(c) { return c.items.reduce((a, i) => a + i.qty * i.costo, 0); },
+    editarCotizacion(cotId, prodId, costo) {
+      costo = +costo; if (!(costo > 0)) S.err('Precio inválido');
+      const c = S.s.cotizaciones.find(x => x.id === cotId);
+      if (c.estado !== 'Recibida') S.err('La cotización ya fue cerrada');
+      c.items.find(i => i.prod === prodId).costo = costo;
+      S.audit('Compras', 'Precio cotizado editado: ' + S.prod(prodId).nombre + ' $' + costo.toFixed(2), cotId);
+      S.emit();
+    },
+    adjudicar(reqId, cotId) {
+      const r = S.s.requisiciones.find(x => x.id === reqId), c = S.s.cotizaciones.find(x => x.id === cotId);
+      if (!r || r.estado !== 'En cotización') S.err('La requisición no está en cotización');
+      const almDest = { Pabellón: 'PAB', Farmacia: 'FAR', Cocina: 'COC' }[r.depto] || 'CEN';
+      const oc = { id: 'OC-' + pad(++S.s.seq.oc, 4), fecha: hoy(), prov: c.prov, req: r.id, alm: almDest, entrega: c.entrega, pago: c.pago,
+        items: c.items.map(i => ({ prod: i.prod, qty: i.qty, costo: i.costo, recibido: 0 })), estado: 'Enviada' };
+      S.s.ordenes.unshift(oc);
+      S.s.cotizaciones.forEach(x => { if (x.req === reqId) x.estado = x.id === cotId ? 'Adjudicada' : 'Descartada'; });
+      r.estado = 'Convertida'; r.oc = oc.id;
+      const mas = Math.min.apply(null, S.s.cotizaciones.filter(x => x.req === reqId).map(S.totalCot));
+      S.audit('Compras', 'Cotización ' + cotId + ' adjudicada a ' + S.prov(c.prov).nombre + ' por $' + S.totalCot(c).toFixed(2) + (S.totalCot(c) > mas + 0.005 ? ' (no es la más económica)' : ''), oc.id);
+      S.tx('Orden ' + oc.id + ' adjudicada a ' + S.prov(c.prov).nombre, ['Compras', 'Proveedores', 'Notificaciones', 'Bitácora'], oc.id);
+      S.notificar('Orden ' + oc.id + ' enviada', 'Se envió por correo a ' + S.prov(c.prov).nombre + ' al precio cotizado.', 'send', 'compras');
+      S.emit(); return oc;
+    },
     cancelarOC(id) {
       const oc = S.s.ordenes.find(x => x.id === id);
-      if (oc.estado !== 'Enviada') S.err('Solo se cancelan órdenes no recibidas');
+      if (oc.estado !== 'Enviada') S.err('Solo se cancelan órdenes sin recepciones');
       oc.estado = 'Cancelada';
       S.audit('Compras', 'Orden cancelada', id);
       S.tx('Orden ' + id + ' cancelada', ['Compras', 'Proveedores', 'Bitácora'], id);
       S.emit();
     },
-    recibirOC(id) {
+    recibirOC(id, cant) {
       const oc = S.s.ordenes.find(x => x.id === id);
-      if (!oc || oc.estado !== 'Enviada') S.err('La orden no está pendiente de recepción');
+      if (!oc || !['Enviada', 'Recibida parcial'].includes(oc.estado)) S.err('La orden no está pendiente de recepción');
       const vence = new Date(); vence.setDate(vence.getDate() + 365);
+      let monto = 0, tot = 0;
       oc.items.forEach(i => {
-        const p = S.prod(i.prod); const lote = 'RC-' + (++S.s.seq.lote);
-        p.lotes.push({ lote, vence: vence.toISOString().slice(0, 10), alm: oc.alm, qty: i.qty });
-        S._kardex('Entrada', i.prod, lote, i.qty, oc.alm, oc.id);
+        const pend = i.qty - (i.recibido || 0);
+        const q = cant && cant[i.prod] != null ? +cant[i.prod] : pend;
+        if (q < 0 || q > pend) S.err('Cantidad inválida para ' + S.prod(i.prod).nombre + ' (pendiente ' + pend + ')');
       });
-      oc.estado = 'Recibida';
-      S.audit('Compras', 'Recepción conforme de ' + oc.id + ' en ' + S.alm(oc.alm).nombre, oc.id);
-      S.tx('Orden ' + oc.id + ' recibida', ['Compras', 'Inventario', 'Kardex', 'Cuentas por pagar', 'Bitácora'], oc.id);
+      oc.items.forEach(i => {
+        const pend = i.qty - (i.recibido || 0);
+        const q = cant && cant[i.prod] != null ? +cant[i.prod] : pend;
+        if (!q) return;
+        const p = S.prod(i.prod); const lote = 'RC-' + (++S.s.seq.lote);
+        p.lotes.push({ lote, vence: vence.toISOString().slice(0, 10), alm: oc.alm, qty: q });
+        S._kardex('Entrada', i.prod, lote, q, oc.alm, oc.id);
+        i.recibido = (i.recibido || 0) + q; monto += q * i.costo; tot += q;
+      });
+      if (!tot) S.err('Indique al menos una cantidad recibida');
+      oc.estado = oc.items.every(i => i.recibido >= i.qty) ? 'Recibida' : 'Recibida parcial'; oc.recibidaFecha = hoy();
+      const dias = { 'Contado': 0, 'Crédito 15 días': 15, 'Crédito 30 días': 30, 'Crédito 45 días': 45 }[oc.pago] || 0;
+      const v = new Date(); v.setDate(v.getDate() + dias);
+      const cp = { id: 'CP-' + pad(++S.s.seq.cp, 4), oc: oc.id, prov: oc.prov, monto: +monto.toFixed(2), emision: hoy(), vence: v.toISOString().slice(0, 10), estado: 'Pendiente' };
+      S.s.cuentasPagar.unshift(cp);
+      S.audit('Compras', 'Recepción ' + (oc.estado === 'Recibida' ? 'total' : 'parcial') + ' de ' + oc.id + ' en ' + S.alm(oc.alm).nombre + ' · ' + cp.id + ' $' + cp.monto.toFixed(2), oc.id);
+      S.tx('Orden ' + oc.id + ' recibida (' + (oc.estado === 'Recibida' ? 'total' : 'parcial') + ')', ['Compras', 'Inventario', 'Kardex', 'Cuentas por pagar', 'Bitácora'], oc.id);
+      S.emit(); return cp;
+    },
+    pagarCP(id, medio) {
+      const c = S.s.cuentasPagar.find(x => x.id === id);
+      if (c.estado === 'Pagada') S.err('La cuenta ya está pagada');
+      c.estado = 'Pagada'; c.pagada = hoy(); c.medio = medio;
+      S.audit('Compras', 'Pago a ' + S.prov(c.prov).nombre + ' $' + c.monto.toFixed(2) + ' (' + medio + ')', id);
+      S.tx('Pago de ' + id + ' a ' + S.prov(c.prov).nombre, ['Cuentas por pagar', 'Proveedores', 'Bitácora'], id);
+      S.emit();
+    },
+    cumplimiento(provId) {
+      const ocs = S.s.ordenes.filter(o => o.prov === provId && o.recibidaFecha);
+      if (!ocs.length) return null;
+      const ok = ocs.filter(o => (new Date(o.recibidaFecha) - new Date(o.fecha)) / 864e5 <= (o.entrega || 3)).length;
+      return Math.round(ok / ocs.length * 100);
+    },
+    evaluarProveedor(ocId, punt, cal) {
+      const oc = S.s.ordenes.find(x => x.id === ocId);
+      if (!(punt >= 1 && punt <= 5 && cal >= 1 && cal <= 5)) S.err('Las notas van de 1 a 5');
+      if (S.s.evaluaciones.some(e => e.oc === ocId)) S.err('Esa orden ya fue evaluada');
+      S.s.evaluaciones.push({ oc: ocId, prov: oc.prov, puntualidad: +punt, calidad: +cal, fecha: hoy() });
+      const pv = S.prov(oc.prov), ev = S.s.evaluaciones.filter(e => e.prov === oc.prov);
+      const notas = ev.map(e => (e.puntualidad + e.calidad) / 2).concat([pv.calif]);
+      pv.calif = +(notas.reduce((a, b) => a + b, 0) / notas.length).toFixed(1);
+      S.audit('Compras', 'Proveedor evaluado: ' + pv.nombre + ' (' + punt + '/' + cal + ') → ' + pv.calif, ocId);
+      S.tx('Evaluación de ' + pv.nombre + ': ' + pv.calif + ' ★', ['Compras', 'Proveedores', 'Bitácora'], ocId);
       S.emit();
     },
 

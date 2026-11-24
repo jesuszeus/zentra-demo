@@ -8,10 +8,10 @@ window.Z = window.Z || {};
   const dt = (off, h, m) => { const x = new Date(hoy); x.setDate(x.getDate() + off); x.setHours(h, m || 0, 0, 0); return x.toISOString(); };
 
   Z.seedFactory = function () {
-    return {
+    const st = {
       params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, cajaAbierta: true,
         razon: "Policlínica D'Empaire (demo)", rif: 'J-00000000-0', direccion: 'Maracaibo, estado Zulia' },
-      seq: { pac: 1013, cta: 2041, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
+      seq: { cot: 0, cp: 2, pac: 1013, cta: 2041, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
 
       roles: {
         admin:      { label: 'Administrador',     mods: '*' },
@@ -159,12 +159,19 @@ window.Z = window.Z || {};
 
       requisiciones: [
         { id: 'REQ-0121', fecha: d(-2), depto: 'Pabellón', items: [{ prod: 'I11', qty: 60 }, { prod: 'I10', qty: 200 }], estado: 'Convertida', oc: 'OC-0450' },
-        { id: 'REQ-0122', fecha: d(-1), depto: 'Farmacia', items: [{ prod: 'I07', qty: 50 }], estado: 'Por aprobar', oc: null }
+        { id: 'REQ-0122', fecha: d(-1), depto: 'Farmacia', items: [{ prod: 'I07', qty: 50 }], estado: 'Por aprobar', oc: null },
+        { id: 'REQ-0123', fecha: d(0), depto: 'Farmacia', items: [{ prod: 'I02', qty: 100 }, { prod: 'I06', qty: 60 }], estado: 'En cotización', oc: null }
       ],
       ordenes: [
-        { id: 'OC-0450', fecha: d(-2), prov: 'PR3', req: 'REQ-0121', alm: 'PAB', items: [{ prod: 'I11', qty: 60, costo: 3.10 }, { prod: 'I10', qty: 200, costo: 0.42 }], estado: 'Enviada' },
-        { id: 'OC-0451', fecha: d(-6), prov: 'PR1', req: null, alm: 'FAR', items: [{ prod: 'I05', qty: 80, costo: 1.90 }], estado: 'Recibida' }
+        { id: 'OC-0450', fecha: d(-2), prov: 'PR3', req: 'REQ-0121', alm: 'PAB', entrega: 5, pago: 'Contado', items: [{ prod: 'I11', qty: 60, costo: 3.10, recibido: 40 }, { prod: 'I10', qty: 200, costo: 0.42, recibido: 200 }], estado: 'Recibida parcial', recibidaFecha: d(0) },
+        { id: 'OC-0451', fecha: d(-6), prov: 'PR1', req: null, alm: 'FAR', entrega: 2, pago: 'Crédito 30 días', items: [{ prod: 'I05', qty: 80, costo: 1.90, recibido: 80 }], estado: 'Recibida', recibidaFecha: d(-4) }
       ],
+      cotizaciones: [],
+      cuentasPagar: [
+        { id: 'CP-0001', oc: 'OC-0451', prov: 'PR1', monto: 152, emision: d(-4), vence: d(26), estado: 'Pendiente' },
+        { id: 'CP-0002', oc: 'OC-0450', prov: 'PR3', monto: 208, emision: d(0), vence: d(0), estado: 'Pendiente' }
+      ],
+      evaluaciones: [{ oc: 'OC-0451', prov: 'PR1', puntualidad: 5, calidad: 4, fecha: d(-3) }],
 
       kardex: [
         { id: 'K-0497', fecha: dt(-1, 9, 15), tipo: 'Entrada', prod: 'I05', lote: 'PA-2409', qty: 80, alm: 'FAR', ref: 'OC-0451', user: 'María Villalobos' },
@@ -283,5 +290,30 @@ window.Z = window.Z || {};
       ].reverse(),
       transacciones: []
     };
+    Z.precios(st);
+    Z.cotizar(st, st.requisiciones.find(r => r.id === 'REQ-0123'));
+    return st;
+  };
+
+  /* Lista de precios por proveedor (2 a 3 por producto) */
+  Z.precios = function (st) {
+    const dias = (p) => parseInt(p.entrega, 10) || 3;
+    st.preciosProv = [];
+    st.productos.forEach((pr, i) => {
+      const base = pr.precio * (pr.cat === 'Alimentos' ? 0.75 : 0.66);
+      const provs = pr.cat === 'Alimentos' ? [['PR4', 1], ['PR2', 1.12]] :
+        (i % 2 ? [['PR1', 1], ['PR2', 0.94], ['PR3', 1.08]] : [['PR1', 1], ['PR2', 1.07], ['PR3', 0.93]]);
+      provs.forEach(([id, f]) => { const pv = st.proveedores.find(x => x.id === id); st.preciosProv.push({ prod: pr.id, prov: id, costo: +(base * f).toFixed(2), entrega: dias(pv) + (i % 3 === 0 ? 1 : 0) }); });
+    });
+  };
+  /* Genera una cotización por proveedor que ofrece todos los productos de la requisición */
+  Z.cotizar = function (st, req) {
+    const ids = [...new Set(st.preciosProv.filter(x => req.items.every(it => st.preciosProv.some(y => y.prov === x.prov && y.prod === it.prod))).map(x => x.prov))];
+    ids.forEach(pid => {
+      const pv = st.proveedores.find(x => x.id === pid);
+      const items = req.items.map(it => ({ prod: it.prod, qty: it.qty, costo: st.preciosProv.find(x => x.prov === pid && x.prod === it.prod).costo }));
+      st.cotizaciones.push({ id: 'COT-' + String(++st.seq.cot).padStart(4, '0'), req: req.id, prov: pid, fecha: new Date().toISOString().slice(0, 10), items,
+        entrega: Math.max.apply(null, req.items.map(it => st.preciosProv.find(x => x.prov === pid && x.prod === it.prod).entrega)), pago: pv.pago, estado: 'Recibida' });
+    });
   };
 })();

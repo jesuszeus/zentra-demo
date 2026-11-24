@@ -50,7 +50,9 @@
             <ul class="divide-y divide-slate-100 text-sm">
               ${[['Facturas por cobrar', k.porCobrar, 'facturacion', 'receipt'], ['Órdenes de laboratorio sin validar', k.labPend, 'laboratorio', 'flask-conical'],
                  ['Comandas de cocina pendientes', k.comPend, 'cocina', 'utensils'], ['Requisiciones por aprobar', s.requisiciones.filter(r => r.estado === 'Por aprobar').length, 'compras', 'clipboard-list'],
-                 ['Órdenes de compra por recibir', s.ordenes.filter(o => o.estado === 'Enviada').length, 'compras', 'truck'],
+                 ['Requisiciones en cotización', s.requisiciones.filter(r => r.estado === 'En cotización').length, 'compras', 'scale'],
+                 ['Órdenes de compra por recibir', s.ordenes.filter(o => ['Enviada', 'Recibida parcial'].includes(o.estado)).length, 'compras', 'truck'],
+                 ['Cuentas por pagar vencidas', s.cuentasPagar.filter(c => c.estado === 'Pendiente' && c.vence < new Date().toISOString().slice(0, 10)).length, 'compras', 'wallet'],
                  ['Camas en limpieza', s.camas.filter(c => c.estado === 'Limpieza').length, 'hospitalizacion', 'spray-can'],
                  ['Órdenes de mantenimiento abiertas', s.ordenesTrabajo.filter(o => o.estado !== 'Cerrada').length, 'mantenimiento', 'wrench']].filter(x => Z.app.can(x[2]))
                 .map(([l, n, v, ic]) => `<li><a href="#/${v}" class="flex items-center gap-3 py-2.5 hover:text-blue-700">${U.icon(ic, 'w-4 h-4 text-slate-400')}<span class="flex-1">${l}</span>${U.badge(String(n), n ? 'amber' : 'green')}</a></li>`).join('')}
