@@ -9,7 +9,7 @@
       ${f.estado === 'Anulada' ? `<p class="text-center font-bold text-red-600">*** ANULADA · ${h(f.anulacion.nc)} ***</p>` : ''}
       <p class="text-center font-bold">${h(P.razon.toUpperCase())}</p><p class="text-center">RIF ${h(P.rif)} · ${h(P.direccion)}</p>
       <p class="text-center">FACTURA ${f.id} · N.º CONTROL ${f.control}</p><p>${F.fechaHora(f.fecha)}</p>
-      <p>CLIENTE: ${h(p.nombre)} · ${h(p.cedula)}</p>${f.pagador && f.pagador !== 'Paciente' ? `<p>PAGADOR: ${h(f.pagador)}</p>` : ''}<p>----------------------------------------</p>
+      <p>CLIENTE: ${h(p.nombre)} · ${h(p.rif || p.cedula)}</p>${p.dirFiscal ? `<p>DIR. FISCAL: ${h(p.dirFiscal)}</p>` : ''}${f.pagador && f.pagador !== 'Paciente' ? `<p>PAGADOR: ${h(f.pagador)}</p>` : ''}<p>----------------------------------------</p>
       ${f.items.map(i => `<div class="flex justify-between gap-2"><span>${i.qty} × ${h(i.desc)}${i.iva ? ' (G)' : ' (E)'}</span><span>${F.usd(i.qty * i.precio)}</span></div>`).join('')}
       <p>----------------------------------------</p>
       <div class="flex justify-between"><span>SUBTOTAL</span><span>${F.usd(f.subtotal)}</span></div>
@@ -17,6 +17,7 @@
       <div class="flex justify-between"><span>IVA ${Math.round((f.ivaPct != null ? f.ivaPct : 0.16) * 100)} % (G)</span><span>${F.usd(f.ivaMonto)}</span></div>
       ${f.igtf ? `<div class="flex justify-between"><span>IGTF 3 %</span><span>${F.usd(f.igtf)}</span></div>` : ''}
       <div class="flex justify-between font-bold"><span>TOTAL USD</span><span>${F.usd(f.total + (f.igtf || 0))}</span></div>
+      ${f.anticipo ? `<div class="flex justify-between"><span>ANTICIPO APLICADO</span><span>− ${F.usd(f.anticipo)}</span></div>` : ''}
       <div class="flex justify-between"><span>TASA BCV</span><span>${F.bs(f.tasa)}</span></div>
       <div class="flex justify-between font-bold"><span>TOTAL Bs</span><span>${F.bs((f.total + (f.igtf || 0)) * f.tasa)}</span></div>
       <p class="text-center pt-1">(E) exento · (G) gravado · MH DEMO-0001</p>
@@ -43,23 +44,24 @@
   Z.acc.cobrar = function (fid) {
     const f = S.factura(fid), P = S.s.params;
     if (f.pagador && f.pagador !== 'Paciente') return Z.facExtra.cobrarSeguro(f);
+    const due = Math.max(0, f.total - (f.anticipo || 0));
     if (!P.cajaAbierta) { U.toast('La caja está cerrada. Ábrala en la pestaña Caja del día.', 'err'); return; }
     U.modal({
       title: 'Cobrar ' + f.id, icon: 'banknote',
       body: `<div class="rounded-xl bg-slate-50 border border-slate-200 p-4 flex justify-between items-end mb-4">
-          <div><p class="field-label !mb-0">Total factura</p><p class="text-2xl font-black text-slate-900">${F.usd(f.total)}</p></div>
-          <div class="text-right"><p class="text-xs text-slate-500">Tasa BCV ${F.bs(f.tasa)}</p><p class="font-bold text-slate-700">${F.bs(f.total * f.tasa)}</p></div></div>
+          <div><p class="field-label !mb-0">${f.anticipo ? 'Saldo a cobrar' : 'Total factura'}</p><p class="text-2xl font-black text-slate-900">${F.usd(due)}</p>${f.anticipo ? `<p class="text-[11px] text-emerald-700 font-bold">Total ${F.usd(f.total)} − anticipo ${F.usd(f.anticipo)}</p>` : ''}</div>
+          <div class="text-right"><p class="text-xs text-slate-500">Tasa BCV ${F.bs(f.tasa)}</p><p class="font-bold text-slate-700">${F.bs(due * f.tasa)}</p></div></div>
         <div class="grid grid-cols-2 gap-4">
-          ${U.field('Pago en divisas (USD)', `<input id="cb-usd" type="number" min="0" step="0.01" max="${f.total}" value="${Math.min(50, f.total).toFixed(2)}" class="input">`)}
+          ${U.field('Pago en divisas (USD)', `<input id="cb-usd" type="number" min="0" step="0.01" max="${due}" value="${Math.min(50, due).toFixed(2)}" class="input">`)}
           ${U.field('Medio en divisas', `<select id="cb-md" class="input">${U.options(['Efectivo USD', 'Zelle'])}</select>`)}
           <div class="col-span-2">${U.field('Medio para el resto en Bs', `<select id="cb-mb" class="input">${U.options(['Transferencia Bs', 'Pago móvil Bs', 'Punto de venta Bs'])}</select>`)}</div>
         </div>
-        <div class="flex gap-2 mt-3"><button type="button" class="btn-ghost btn-sm" data-q="${f.total}">Todo en USD</button><button type="button" class="btn-ghost btn-sm" data-q="0">Todo en Bs</button></div>
+        <div class="flex gap-2 mt-3"><button type="button" class="btn-ghost btn-sm" data-q="${due}">Todo en USD</button><button type="button" class="btn-ghost btn-sm" data-q="0">Todo en Bs</button></div>
         <div class="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-sm space-y-1.5" id="cb-res"></div>`,
       onOpen(b) {
         const inp = b.querySelector('#cb-usd');
         const calc = () => {
-          const d = Math.min(Math.max(0, +inp.value || 0), f.total), r = f.total - d, ig = d * P.igtf;
+          const d = Math.min(Math.max(0, +inp.value || 0), due), r = due - d, ig = d * P.igtf;
           b.querySelector('#cb-res').innerHTML = `
             <div class="flex justify-between"><span>En divisas</span><b>${F.usd(d)}</b></div>
             <div class="flex justify-between text-amber-700"><span>IGTF ${Math.round(P.igtf * 100)} % sobre divisas</span><b>${F.usd(ig)}</b></div>

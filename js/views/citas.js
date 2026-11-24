@@ -48,6 +48,20 @@
         <p>${U.badge(c.estado)}</p>${p.alergias.length ? `<p>${p.alergias.map(a => U.badge('Alergia: ' + a, 'red')).join(' ')}</p>` : ''}</div>`, actions: acts });
   }
 
+  const horasLibres = (med) => HORAS.filter(hr => !S.s.citas.some(c => c.med === med && c.hora === hr && !['Cancelada', 'Inasistencia'].includes(c.estado)));
+  function esperar() {
+    U.editar({ title: 'Agregar a lista de espera', icon: 'hourglass', saveLabel: 'Agregar', okMsg: 'Agregado a la lista de espera',
+      fields: [{ k: 'pac', label: 'Paciente', type: 'select', span: true, options: () => S.s.pacientes.map(p => ({ v: p.id, l: p.nombre })) },
+               { k: 'med', label: 'Médico', type: 'select', options: () => S.s.medicos.map(m => ({ v: m.id, l: m.nombre })) }, { k: 'motivo', label: 'Motivo', def: 'Consulta' }],
+      foot: '<p class="text-[11px] text-slate-500 mt-3">Cuando se libere un horario del médico, se le asigna desde esta lista.</p>', onSave: (v) => S.agregarEspera(v.pac, v.med, v.motivo) });
+  }
+  function asignar(e) {
+    const libres = horasLibres(e.med);
+    if (!libres.length) return U.toast('El médico no tiene horarios libres hoy', 'err');
+    U.editar({ title: 'Asignar horario · ' + S.pac(e.pac).nombre, icon: 'calendar-check', saveLabel: 'Agendar cita', okMsg: 'Cita agendada desde la lista de espera',
+      fields: [{ k: 'hora', label: 'Horario libre con ' + S.med(e.med).nombre, type: 'select', options: libres, span: true }], onSave: (v) => S.asignarEspera(e.id, v.hora) });
+  }
+
   Z.views.citas = {
     title: 'Citas y agenda médica',
     desc: 'Agenda del día por médico, llegada, inasistencias y recordatorios',
@@ -69,10 +83,14 @@
               : `<button data-act="libre" data-m="${m.id}" data-h="${hr}" class="w-full h-9 rounded-lg border border-dashed border-transparent hover:border-blue-300 hover:bg-blue-50/50 text-[11px] text-transparent hover:text-blue-500 font-bold">+ Agendar</button>`}</td>`;
           }).join('')}</tr>`).join('')}</tbody></table></div>`,
           { icon: 'calendar-days', flush: true, right: `<div class="flex gap-2"><button class="btn-ghost btn-sm" data-act="gcal">${U.icon('refresh-cw')} Google Calendar</button><button class="btn-primary btn-sm" data-act="nueva">${U.icon('calendar-plus')} Agendar</button></div>` })}
+      ${U.card('Lista de espera <span class="text-slate-400 ml-1">' + s.listaEspera.length + '</span>', U.table(['Registrada', 'Paciente', 'Médico solicitado', 'Motivo', 'Horarios libres', ''],
+          s.listaEspera.map(e => `<tr><td class="whitespace-nowrap">${F.hora(e.fecha)}</td><td class="font-semibold">${h(S.pac(e.pac).nombre)}</td><td>${h(S.med(e.med).nombre)}</td><td>${h(e.motivo)}</td><td>${horasLibres(e.med).length}</td>
+            <td>${U.rowActions([{ act: 'qesp', id: e.id, icon: 'x', title: 'Quitar' }, { act: 'aesp', id: e.id, label: 'Asignar horario', icon: 'calendar-check', cls: 'btn-primary' }])}</td></tr>`), 'Nadie en espera'), { icon: 'hourglass', flush: true, right: `<button class="btn-ghost btn-sm" data-act="esp">${U.icon('plus')} Agregar a la lista</button>` })}
       `;
       root.onclick = (e) => {
         const b = e.target.closest('[data-act]'); if (!b) return;
         ({
+          esp: () => esperar(), qesp: () => { S.quitarEspera(b.dataset.id); U.toast('Retirado de la lista'); }, aesp: () => asignar(s.listaEspera.find(x => x.id === b.dataset.id)),
           cita: () => acciones(s.citas.find(c => c.id === b.dataset.id)),
           libre: () => Z.acc.agendar(b.dataset.m, b.dataset.h),
           nueva: () => Z.acc.agendar(),

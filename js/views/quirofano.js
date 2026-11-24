@@ -36,9 +36,13 @@
               <div class="flex items-center justify-between"><p class="mono font-bold tracking-widest">QF 0${c.qf}</p>${U.badge(c.fase, col)}</div>
               <p class="font-black text-slate-900 leading-tight">${h(p.nombre)}</p><p class="text-xs text-slate-500">${h(c.proc)}</p>
               <p class="text-xs text-slate-500">${U.icon('user-round', 'w-3.5 h-3.5 inline')} ${h(c.cirujano)} · ${c.hora}</p>
+              ${c.kit ? `<p class="text-xs text-blue-700 font-bold">${U.icon('package-open', 'w-3.5 h-3.5 inline')} ${h(c.kit)}</p>` : ''}
               <div class="flex gap-1 mt-1">${FASES.map(f => `<span class="h-1.5 flex-1 rounded-full ${FASES.indexOf(f) <= FASES.indexOf(c.fase) ? 'bg-blue-600' : 'bg-slate-200'}"></span>`).join('')}</div>
               <div class="flex flex-wrap gap-1.5 mt-2">
                 ${c.fase !== 'Recuperación' ? `<button class="btn-primary btn-sm flex-1" data-act="next" data-qf="${c.qf}">${U.icon(FASE_UI[FASES[FASES.indexOf(c.fase) + 1]][1])} ${FASES[FASES.indexOf(c.fase) + 1]}</button>` : `<button class="btn-ok btn-sm flex-1" data-act="fin" data-qf="${c.qf}">${U.icon('check')} Finalizar</button>`}
+                <button class="btn-soft btn-sm" data-act="kit" data-qf="${c.qf}" title="Cargar kit quirúrgico">${U.icon('package-open')} Kit</button>
+                <button class="btn-ghost btn-sm" data-act="dev" data-qf="${c.qf}" data-pac="${c.pac}" title="Devolver sobrantes">${U.icon('undo-2')}</button>
+                <button class="btn-ghost btn-sm" data-act="hoja" data-qf="${c.qf}" title="Hoja quirúrgica">${U.icon('file-pen-line')}${c.hoja ? ' ✓' : ''}</button>
                 <button class="btn-ghost btn-sm" data-act="ins" data-pac="${c.pac}" title="Consumo de insumos">${U.icon('package-plus')}</button>
                 <button class="btn-ghost btn-sm" data-act="edit" data-qf="${c.qf}" title="Editar cirugía">${U.icon('pencil')}</button>
                 ${c.fase === 'Preoperatorio' ? `<button class="btn-ghost btn-sm" data-act="cancel" data-qf="${c.qf}" title="Cancelar cirugía">${U.icon('ban')}</button>` : ''}
@@ -54,6 +58,25 @@
           next: () => { const c = s.cirugias.find(x => x.qf === qf); const nf = FASES[FASES.indexOf(c.fase) + 1]; S.faseCirugia(qf, nf); U.toast('QF 0' + qf + ' → ' + nf + ' · el monitor de sala ya lo muestra'); },
           fin: () => { S.faseCirugia(qf, 'Finalizada'); U.toast('Quirófano 0' + qf + ' liberado'); },
           ins: () => { const cta = S.cuentaAbiertaDe(b.dataset.pac); if (cta) Z.acc.cargo(cta.id); else U.toast('El paciente no tiene cuenta abierta', 'err'); },
+          kit: () => U.editar({ title: 'Cargar kit quirúrgico · QF 0' + qf, icon: 'package-open', saveLabel: 'Cargar kit a la cuenta', okMsg: 'Kit cargado · inventario de Pabellón descontado',
+            fields: [{ k: 'k', label: 'Kit', type: 'select', span: true, options: () => s.kits.map(x => ({ v: x.id, l: x.nombre + ' · ' + x.items.length + ' artículos' })) }],
+            foot: `<div class="mt-4 text-xs text-slate-500 space-y-1" id="kit-det"></div>`,
+            onOpen: (b) => { const f = () => { const kk = s.kits.find(x => x.id === b.querySelector('#f-k').value); b.querySelector('#kit-det').innerHTML = kk.items.map(i => h(S.prod(i.prod).nombre) + ' × <b>' + i.qty + '</b> <span class="text-slate-400">(Pabellón: ' + S.stock(i.prod, 'PAB') + ')</span>').join('<br>'); }; b.querySelector('#f-k').addEventListener('change', f); f(); },
+            onSave: (v) => S.cargarKit(qf, v.k) }),
+          dev: () => { const cta = S.cuentaAbiertaDe(b.dataset.pac); if (!cta) return U.toast('El paciente no tiene cuenta abierta', 'err');
+            const ins = cta.items.map((i, ix) => ({ i, ix })).filter(x => x.i.t === 'I');
+            if (!ins.length) return U.toast('No hay insumos cargados para devolver', 'info');
+            U.editar({ title: 'Devolver sobrantes · ' + cta.id, icon: 'undo-2', saveLabel: 'Registrar devolución', okMsg: 'Devolución registrada · vuelve a su lote y al kardex',
+              intro: '<p class="text-sm text-slate-500 mb-4">Indique cuántas unidades NO se usaron. Se descuentan de la cuenta y regresan a Pabellón.</p>',
+              fields: ins.map(x => ({ k: 'r' + x.ix, label: x.i.desc + ' · cargado ' + x.i.qty, type: 'number', min: 0, def: 0 })),
+              onSave: (v) => { let n = 0; ins.slice().reverse().forEach(x => { const q = +v['r' + x.ix] || 0; if (q > 0) { S.devolverCargo(cta.id, x.ix, q); n++; } }); if (!n) S.err('Indique al menos una cantidad devuelta'); } }); },
+          hoja: () => { const c = s.cirugias.find(x => x.qf === qf); U.editar({ title: 'Hoja quirúrgica · QF 0' + qf, icon: 'file-pen-line', wide: true, okMsg: 'Hoja quirúrgica guardada y enviada a la historia clínica',
+              intro: `<p class="text-sm mb-4"><b>${h(S.pac(c.pac).nombre)}</b> · ${h(c.proc)} · ${h(c.cirujano)}</p>`,
+              fields: [{ k: 'anestesia', label: 'Tipo de anestesia', type: 'select', options: ['General', 'Regional', 'Local', 'Sedación'], req: true }, { k: 'ayudante', label: 'Ayudante / instrumentista' },
+                       { k: 'inicio', label: 'Inicio', type: 'time' }, { k: 'fin', label: 'Fin', type: 'time' },
+                       { k: 'hallazgos', label: 'Hallazgos y técnica', type: 'textarea', req: true, span: true }, { k: 'complicaciones', label: 'Complicaciones', span: true, ph: 'Dejar vacío si no hubo' },
+                       { k: 'conteo', label: 'Conteo de gasas e instrumental correcto', type: 'checkbox' }],
+              data: c.hoja || { anestesia: 'General', conteo: true, inicio: c.hora }, onSave: (v) => S.guardarHoja(qf, v) }); },
           edit: () => { const c = s.cirugias.find(x => x.qf === qf); U.editar({ title: 'Editar cirugía · QF 0' + qf, icon: 'pencil', okMsg: 'Cirugía actualizada · el monitor ya lo refleja',
               intro: `<p class="text-sm mb-4"><b>${h(S.pac(c.pac).nombre)}</b> · ${U.badge(c.fase)}</p>`,
               fields: [{ k: 'proc', label: 'Procedimiento', req: true, span: true }, { k: 'cirujano', label: 'Cirujano', type: 'select', options: () => s.medicos.map(m => m.nombre) }, { k: 'hora', label: 'Hora', type: 'time' }],

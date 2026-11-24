@@ -3,6 +3,14 @@
   const S = Z.store, U = Z.ui, F = Z.fmt, h = Z.h;
   let sel = null;
   const TIPO_COLOR = { Ingreso: 'blue', Evolución: 'indigo', Enfermería: 'cyan', Resultado: 'green', Egreso: 'amber', Posoperatorio: 'violet', Consulta: 'slate' };
+  const PLANTILLAS = {
+    'Plantilla general': 'Paciente estable, afebril. Tolera vía oral. Se mantiene tratamiento y se solicita control de laboratorio.',
+    'Medicina interna': 'S: \nO: PA, FC, FR, SatO2 en rango. Examen físico sin focalidad.\nA: \nP: Continuar tratamiento, control de paraclínicos, vigilancia de signos de alarma.',
+    'Cardiología': 'S: Dolor torácico / disnea: \nO: Ruidos cardíacos rítmicos, sin soplos. ECG: \nA: \nP: Antiagregación, control de enzimas cardíacas, ecocardiograma.',
+    'Traumatología': 'S: Dolor en región: \nO: Movilidad, sensibilidad y pulsos distales conservados. Rx: \nA: \nP: Analgesia, inmovilización, control radiológico en 48 h.',
+    'Pediatría': 'S: Madre refiere: \nO: Peso: __ kg. Talla: __ cm. Hidratado, activo.\nA: \nP: Dosis por peso, signos de alarma explicados a los padres, control en 48 h.',
+    'Cirugía general': 'S: Dolor en herida / abdomen: \nO: Herida limpia, sin signos de infección. Abdomen blando.\nA: Posoperatorio día __.\nP: Dieta progresiva, deambulación, curas diarias, retiro de puntos.'
+  };
   const examenes = () => S.s.servicios.filter(x => ['Laboratorio', 'Imagenología'].includes(x.area)).map(x => x.nombre);
   const CIE = [['K29.7', 'Gastritis no especificada'], ['R10.4', 'Dolor abdominal'], ['J18.9', 'Neumonía no especificada'], ['I10', 'Hipertensión esencial'], ['E11.9', 'Diabetes mellitus tipo 2'], ['N39.0', 'Infección de vías urinarias'], ['A09', 'Gastroenteritis infecciosa'], ['J45.9', 'Asma no especificada'], ['K80.2', 'Cálculo de vesícula'], ['S72.0', 'Fractura del cuello del fémur']];
 
@@ -54,8 +62,10 @@
                 ${U.field('FC', `<input id="nt-fc" class="input" type="number" value="${v ? v.fc : 80}">`)}
                 ${U.field('Temp.', `<input id="nt-tp" class="input" type="number" step="0.1" value="${v ? v.temp : 36.6}">`)}
               </div>
-              <textarea id="nt-n" rows="3" class="input" placeholder="Subjetivo, objetivo, análisis y plan…">Paciente estable, afebril. Tolera vía oral. Se mantiene tratamiento y se solicita control de laboratorio.</textarea>
+              <select id="nt-tpl" class="input">${U.options(Object.keys(PLANTILLAS))}</select>
+              <textarea id="nt-n" rows="4" class="input" placeholder="Subjetivo, objetivo, análisis y plan…">${h(PLANTILLAS['Plantilla general'])}</textarea>
               <div class="flex flex-wrap gap-2 justify-end">
+                <button class="btn-ghost btn-sm" data-act="farm">${U.icon('pill')} Orden de farmacia</button>
                 <button class="btn-ghost btn-sm" data-act="lab">${U.icon('flask-conical')} Orden de laboratorio</button>
                 ${cama ? `<button class="btn-ghost btn-sm" data-act="dieta">${U.icon('utensils')} Orden de dieta</button>` : ''}
                 <button class="btn-primary btn-sm" data-act="nota">${U.icon('save')} Firmar nota</button>
@@ -72,6 +82,7 @@
         </div>`;
 
       root.querySelector('#hce-p').onchange = (e) => { sel = e.target.value; Z.app.refresh(); };
+      root.onchange = (e) => { if (e.target.id === 'nt-tpl') root.querySelector('#nt-n').value = PLANTILLAS[e.target.value]; };
       root.onclick = (e) => {
         const b = e.target.closest('[data-act]'); if (!b) return;
         const val = (id) => root.querySelector('#' + id).value;
@@ -83,6 +94,10 @@
           dieta: () => U.modal({ title: 'Orden de dieta · cama ' + cama.id, icon: 'utensils', body: U.field('Dieta', `<select id="od-d" class="input">${U.options(['Normal', 'Blanda', 'Líquida', 'Hiposódica', 'Hipoglucídica', 'Renal', 'Absoluta (NPO)'], cama.dieta)}</select>`) +
               (p.alergias.length ? `<p class="text-xs text-red-700 font-bold mt-3">Cocina recibirá la alerta: ${h(p.alergias.join(', '))}</p>` : ''),
             actions: [{ label: 'Cancelar' }, { label: 'Enviar a cocina', primary: true, icon: 'send', onClick: (bd) => U.run(() => S.ordenDieta(p.id, bd.querySelector('#od-d').value), 'Dieta enviada a cocina') }] }),
+          farm: () => U.editar({ title: 'Orden de farmacia · ' + p.nombre, icon: 'pill', saveLabel: 'Enviar a farmacia', okMsg: 'Orden enviada a farmacia (Inventario → Órdenes de farmacia)',
+            intro: p.alergias.length ? `<p class="text-xs text-red-700 font-bold mb-4">Alergias: ${h(p.alergias.join(', '))}</p>` : '',
+            fields: [{ k: 'prod', label: 'Medicamento o insumo', type: 'select', span: true, options: () => S.s.productos.filter(x => x.cat !== 'Alimentos').map(x => ({ v: x.id, l: x.nombre + ' · disp. ' + S.stock(x.id, 'FAR') })) }, { k: 'qty', label: 'Cantidad', type: 'number', min: 1, req: true }], data: { qty: 3 },
+            foot: '<p class="text-[11px] text-slate-500 mt-3">Farmacia despacha y el cargo llega solo a la cuenta abierta del paciente.</p>', onSave: (v) => S.ordenFarmacia(p.id, v.prod, v.qty) }),
           print: () => U.soon('la historia clínica se imprime en PDF con firma y sello'),
           del: () => { const c = b.dataset.c; U.run(() => S.hceLista(p.id, c, 'del', +b.dataset.i), { dx: 'Diagnóstico retirado', meds: 'Medicación suspendida', alergias: 'Alergia retirada' }[c]); },
           add: () => {

@@ -11,7 +11,7 @@ window.Z = window.Z || {};
     const st = {
       params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, nextND: 2, nextTal: 8, fiscal: { contingencia: false, impresora: 'Epson LX-350 (matriz de punto)', ultimaPrueba: null }, cajaAbierta: true,
         razon: "Policlínica D'Empaire (demo)", rif: 'J-00000000-0', direccion: 'Maracaibo, estado Zulia' },
-      seq: { cot: 0, cp: 2, pac: 1013, cta: 2041, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
+      seq: { esp: 1, aj: 1, of: 1, cot: 0, cp: 2, pac: 1013, cta: 2043, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
 
       roles: {
         admin:      { label: 'Administrador',     mods: '*' },
@@ -73,6 +73,14 @@ window.Z = window.Z || {};
         { fecha: dt(0, 7, 0), titulo: 'Preventivo vencido', texto: 'Autoclave de vapor (EQ-003) tiene el preventivo vencido.', icon: 'wrench', vista: 'mantenimiento', leida: false },
         { fecha: dt(0, 6, 0), titulo: 'Bajo mínimo: Enoxaparina 40 mg', texto: 'Existencia 12, mínimo 25. Hay una requisición por aprobar.', icon: 'alert-triangle', vista: 'inventario', leida: false }
       ],
+      ajustesPend: [{ id: 'AJ-0001', fecha: dt(0, 8, 40), prod: 'I10', tipo: 'Salida', qty: 20, alm: 'PAB', lote: '', vence: '', motivo: 'Rotura o daño', user: 'Lcda. Carla Rincón', estado: 'Por aprobar' }],
+      conteos: [],
+      listaEspera: [{ id: 'LE-0001', pac: 'P-1004', med: 'M2', motivo: 'Dolor torácico', fecha: dt(0, 8, 5), estado: 'En espera' }],
+      kits: [
+        { id: 'K1', nombre: 'Kit apendicectomía', items: [{ prod: 'I11', qty: 2 }, { prod: 'I10', qty: 4 }, { prod: 'I12', qty: 10 }, { prod: 'I09', qty: 2 }, { prod: 'I03', qty: 2 }] },
+        { id: 'K2', nombre: 'Kit artroscopia', items: [{ prod: 'I10', qty: 4 }, { prod: 'I12', qty: 8 }, { prod: 'I04', qty: 3 }, { prod: 'I09', qty: 2 }] }
+      ],
+      ordenesFarmacia: [{ id: 'FM-0001', fecha: dt(0, 8, 10), pac: 'P-1006', prod: 'I05', qty: 3, user: 'Dr. José Atencio', estado: 'Pendiente' }],
       notasCredito: [],
       notasDebito: [{ id: 'ND-0001', factura: 'F-001248', fecha: dt(0, 10, 5), concepto: 'Diferencial cambiario', monto: 2.5 }],
 
@@ -85,7 +93,7 @@ window.Z = window.Z || {};
       ],
 
       pacientes: [
-        { id: 'P-1001', cedula: 'V-14523876', nombre: 'María José Romero', nac: '1981-03-12', sexo: 'F', tel: '0414-6123456', seguro: 'Seguros Horizonte', sangre: 'O+', alergias: ['Penicilina'], antecedentes: ['Hipertensión arterial'] },
+        { id: 'P-1001', cedula: 'V-14523876', nombre: 'María José Romero', nac: '1981-03-12', sexo: 'F', tel: '0414-6123456', rif: 'V-14523876-0', dirFiscal: 'Av. 5 de Julio, Maracaibo', seguro: 'Seguros Horizonte', sangre: 'O+', alergias: ['Penicilina'], antecedentes: ['Hipertensión arterial'] },
         { id: 'P-1002', cedula: 'V-9876123', nombre: 'Carlos Alberto Ferrer', nac: '1962-07-30', sexo: 'M', tel: '0424-6334455', seguro: 'Particular', sangre: 'A+', alergias: [], antecedentes: ['Diabetes tipo 2', 'Dislipidemia'] },
         { id: 'P-1003', cedula: 'V-20456789', nombre: 'Luisa Fernanda Ortega', nac: '1992-11-02', sexo: 'F', tel: '0416-6609988', seguro: 'Mapfre Salud (ficticio)', sangre: 'B+', alergias: ['Mariscos'], antecedentes: [] },
         { id: 'P-1004', cedula: 'V-7123456', nombre: 'Rafael Antonio González', nac: '1955-01-19', sexo: 'M', tel: '0261-7512233', seguro: 'Seguros Horizonte', sangre: 'O-', alergias: [], antecedentes: ['EPOC', 'Fumador 30 años'] },
@@ -114,10 +122,10 @@ window.Z = window.Z || {};
       ],
 
       almacenes: [
-        { id: 'FAR', nombre: 'Farmacia' },
-        { id: 'CEN', nombre: 'Almacén central' },
-        { id: 'PAB', nombre: 'Pabellón' },
-        { id: 'COC', nombre: 'Cocina · cadena de frío' }
+        { id: 'FAR', nombre: 'Farmacia', tipo: 'Ambiente', temp: '15–25 °C', ubic: 'Planta baja · estantes A–D' },
+        { id: 'CEN', nombre: 'Almacén central', tipo: 'Ambiente', temp: '15–25 °C', ubic: 'Sótano · racks 1–12' },
+        { id: 'PAB', nombre: 'Pabellón', tipo: 'Ambiente', temp: '18–24 °C', ubic: 'Piso 3 · carro de insumos y gabinete estéril' },
+        { id: 'COC', nombre: 'Cocina · cadena de frío', tipo: 'Frío', temp: '2–8 °C', ubic: 'Cocina · cámara 1 y 2' }
       ],
 
       productos: [
@@ -197,6 +205,9 @@ window.Z = window.Z || {};
       ],
 
       cuentas: [
+        { id: 'C-2041', pac: 'P-1005', tipo: 'Cirugía', abierta: d(0), estado: 'Abierta', items: [{ t: 'S', ref: 'S09', desc: 'Derecho de quirófano · 1 hora', qty: 1, precio: 280, iva: false }] },
+        { id: 'C-2042', pac: 'P-1012', tipo: 'Cirugía', abierta: d(0), estado: 'Abierta', items: [{ t: 'S', ref: 'S09', desc: 'Derecho de quirófano · 1 hora', qty: 1, precio: 280, iva: false }] },
+        { id: 'C-2043', pac: 'P-1009', tipo: 'Cirugía', abierta: d(0), estado: 'Abierta', items: [{ t: 'S', ref: 'S09', desc: 'Derecho de quirófano · 1 hora', qty: 1, precio: 280, iva: false }] },
         { id: 'C-2036', pac: 'P-1004', tipo: 'Hospitalización', abierta: d(-5), estado: 'Abierta', items: [
           { t: 'S', ref: 'S02', desc: 'Día de hospitalización · habitación individual', qty: 5, precio: 120, iva: false },
           { t: 'I', ref: 'I02', desc: 'Ceftriaxona 1 g · vial', qty: 8, precio: 4.5, iva: false },
@@ -204,7 +215,7 @@ window.Z = window.Z || {};
         { id: 'C-2037', pac: 'P-1008', tipo: 'Hospitalización', abierta: d(-2), estado: 'Abierta', items: [
           { t: 'S', ref: 'S02', desc: 'Día de hospitalización · habitación individual', qty: 2, precio: 120, iva: false },
           { t: 'I', ref: 'I07', desc: 'Enoxaparina 40 mg · jeringa', qty: 4, precio: 6.4, iva: false }] },
-        { id: 'C-2038', pac: 'P-1002', tipo: 'Hospitalización', abierta: d(-3), estado: 'Abierta', items: [
+        { id: 'C-2038', pac: 'P-1002', tipo: 'Hospitalización', abierta: d(-3), estado: 'Abierta', anticipos: [{ monto: 100, medio: 'Zelle', fecha: d(-3) }], items: [
           { t: 'S', ref: 'S02', desc: 'Día de hospitalización · habitación individual', qty: 3, precio: 120, iva: false },
           { t: 'I', ref: 'I03', desc: 'Solución fisiológica 0,9 % · 1000 ml', qty: 4, precio: 2.1, iva: false },
           { t: 'S', ref: 'S06', desc: 'Química sanguínea (6 parámetros)', qty: 1, precio: 18, iva: false }] },
@@ -293,6 +304,8 @@ window.Z = window.Z || {};
       ].reverse(),
       transacciones: []
     };
+    const PRES = { I01: [['Caja x10', 10]], I02: [['Caja x10', 10]], I03: [['Caja x12', 12]], I08: [['Caja x100', 100], ['Bolsa x50', 50]], I10: [['Caja x50', 50]], I12: [['Caja x20', 20]], I14: [['Saco 25 kg', 25]] };
+    st.productos.forEach(p => { p.pres = (PRES[p.id] || []).map(x => ({ n: x[0], f: x[1] })); });
     Z.precios(st);
     Z.cotizar(st, st.requisiciones.find(r => r.id === 'REQ-0123'));
     return st;
