@@ -40,7 +40,7 @@
       const s = S.s, P = s.params;
       root.innerHTML = `
         ${U.tabs('cfg', [{ id: 'usuarios', label: 'Usuarios', icon: 'users' }, { id: 'roles', label: 'Roles y permisos', icon: 'shield-check' }, { id: 'servicios', label: 'Tarifario', icon: 'tags' },
-          { id: 'medicos', label: 'Médicos', icon: 'stethoscope' }, { id: 'params', label: 'Parámetros', icon: 'sliders-horizontal' }, { id: 'bitacora', label: 'Bitácora', icon: 'scroll-text' }], tab)}
+          { id: 'medicos', label: 'Médicos', icon: 'stethoscope' }, { id: 'params', label: 'Parámetros', icon: 'sliders-horizontal' }, { id: 'bitacora', label: 'Bitácora', icon: 'scroll-text' }].concat(Z.cfgExtra.tabList()), tab)}
         <div id="cfg-body"></div>`;
       const body = root.querySelector('#cfg-body');
 
@@ -78,7 +78,7 @@
           `<p data-err class="hidden mt-4 text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>
            <div class="flex justify-end mt-5"><button class="btn-primary" data-act="params">${U.icon('save')} Guardar parámetros</button></div>`, { icon: 'sliders-horizontal' });
         body._fields = fields;
-      } else {
+      } else if (tab === 'bitacora') {
         const mods = [...new Set(s.bitacora.map(b => b.mod))].sort(), rows = s.bitacora.filter(b => !mod || b.mod === mod);
         body.innerHTML = U.card('Bitácora de auditoría <span class="text-slate-400 ml-1">' + s.bitacora.length + '</span>',
           `<div class="p-4 border-b border-slate-100 flex flex-wrap gap-3 items-center"><select id="bmod" class="input !w-auto">${U.options([{ v: '', l: 'Todos los módulos' }].concat(mods.map(m => ({ v: m, l: m }))), mod)}</select>
@@ -86,7 +86,7 @@
           U.table(['Fecha y hora', 'Usuario', 'Rol', 'Módulo', 'Acción', 'Referencia'],
             rows.map(b => `<tr><td class="whitespace-nowrap mono">${F.fechaHora(b.fecha)}</td><td class="font-semibold">${h(b.user)}</td><td class="text-xs">${h(b.rol)}</td><td>${U.badge(b.mod, 'slate')}</td><td>${h(b.accion)}</td><td class="mono">${h(b.ref)}</td></tr>`)),
           { icon: 'scroll-text', flush: true, right: `<button class="btn-ghost btn-sm" data-act="exp">${U.icon('download')} Exportar</button>` });
-      }
+      } else { Z.cfgExtra.render(tab, body); }
 
       root.onchange = (e) => {
         if (e.target.id === 'bmod') { mod = e.target.value; Z.app.refresh(); }
@@ -95,6 +95,7 @@
       root.onclick = (e) => {
         const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab.split(':')[1]; return Z.app.refresh(); }
         const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id;
+        if (Z.cfgExtra.act(b, id)) return;
         ({
           nuser: () => usuario(null),
           euser: () => usuario(s.usuarios.find(u => u.user === id)),

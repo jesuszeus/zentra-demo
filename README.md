@@ -22,6 +22,8 @@ al recargar la página vuelve al estado inicial.
 | caja | caja123 | Caja y admisión |
 | almacen | alm123 | Almacén y compras |
 
+**Doble factor:** administración y caja piden un código tras la clave. En la demo es `123456` (el cuadro tiene un botón "usar"). Se puede apagar en Configuración → Sesiones y accesos.
+
 Las cuentas son ficticias y aparecen en la pantalla de acceso: al pulsar una se rellena el formulario. En
 Configuración → Usuarios se pueden crear usuarios nuevos y entrar con ellos sin recargar.
 

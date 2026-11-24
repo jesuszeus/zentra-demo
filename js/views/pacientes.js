@@ -13,7 +13,7 @@
     { k: 'tel', label: 'Teléfono', ph: '0414-0000000' },
     { k: 'correo', label: 'Correo', type: 'email', ph: 'paciente@correo.com' },
     { k: 'rif', label: 'RIF (datos fiscales)', ph: 'V-12345678-0' }, { k: 'dirFiscal', label: 'Dirección fiscal', ph: 'Para la factura' },
-    { k: 'seguro', label: 'Seguro / pagador', type: 'select', options: SEGUROS },
+    { k: 'seguro', label: 'Seguro / pagador', type: 'select', options: () => S.s.seguros.map(x => x.nombre) },
     { k: 'alergiasTxt', label: 'Alergias', ph: 'Separadas por coma' },
     { k: 'antecedentesTxt', label: 'Antecedentes', span: true, ph: 'Separados por coma' }
   ];

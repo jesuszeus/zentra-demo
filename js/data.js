@@ -9,9 +9,9 @@ window.Z = window.Z || {};
 
   Z.seedFactory = function () {
     const st = {
-      params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, nextND: 2, nextTal: 8, fiscal: { contingencia: false, impresora: 'Epson LX-350 (matriz de punto)', ultimaPrueba: null }, cajaAbierta: true,
+      params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, doble: true, acento: 'blue', nombreInst: "Policlínica D'Empaire", nextND: 2, nextTal: 8, fiscal: { contingencia: false, impresora: 'Epson LX-350 (matriz de punto)', ultimaPrueba: null }, cajaAbierta: true,
         razon: "Policlínica D'Empaire (demo)", rif: 'J-00000000-0', direccion: 'Maracaibo, estado Zulia' },
-      seq: { cpe: 1, est: 3, esp: 1, aj: 1, of: 1, cot: 0, cp: 2, pac: 1013, cta: 2043, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 106, eq: 8, lin: 6 },
+      seq: { mail: 2, sg: 4, rp: 4, cpe: 1, est: 3, esp: 1, aj: 1, of: 1, cot: 0, cp: 2, pac: 1013, cta: 2043, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 106, eq: 8, lin: 6 },
 
       roles: {
         admin:      { label: 'Administrador',     mods: '*' },
@@ -79,6 +79,31 @@ window.Z = window.Z || {};
       ],
       ajustesPend: [{ id: 'AJ-0001', fecha: dt(0, 8, 40), prod: 'I10', tipo: 'Salida', qty: 20, alm: 'PAB', lote: '', vence: '', motivo: 'Rotura o daño', user: 'Lcda. Carla Rincón', estado: 'Por aprobar' }],
       conteos: [],
+      acciones: { admin: ['ver', 'crear', 'editar', 'anular', 'aprobar'], medico: ['ver', 'crear', 'editar'], enfermeria: ['ver', 'crear'], caja: ['ver', 'crear', 'editar'], almacen: ['ver', 'crear', 'editar', 'aprobar'] },
+      accesos: [
+        { fecha: dt(0, 7, 55), user: 'caja', resultado: 'Correcto', motivo: 'Doble factor verificado' },
+        { fecha: dt(0, 7, 40), user: 'admin', resultado: 'Fallido', motivo: 'Usuario o contraseña incorrectos' },
+        { fecha: dt(0, 7, 41), user: 'admin', resultado: 'Correcto', motivo: 'Doble factor verificado' },
+        { fecha: dt(-1, 17, 30), user: 'enfermera', resultado: 'Cierre', motivo: '' }
+      ],
+      plantillasCorreo: [
+        { id: 'factura', nombre: 'Factura emitida', cuando: 'Al cobrar una factura', vars: ['paciente', 'factura', 'total', 'institucion'], asunto: 'Factura {{factura}} · {{institucion}}', cuerpo: 'Estimado/a {{paciente}}:\n\nAdjuntamos su factura {{factura}} por {{total}}.\nGracias por confiar en {{institucion}}.' },
+        { id: 'cita', nombre: 'Recordatorio de cita', cuando: 'Al agendar una cita (se envía 24 h antes)', vars: ['paciente', 'medico', 'hora', 'institucion'], asunto: 'Recordatorio: cita con {{medico}} a las {{hora}}', cuerpo: 'Estimado/a {{paciente}}:\n\nLe recordamos su cita con {{medico}} hoy a las {{hora}} en {{institucion}}.\nSi no puede asistir, avísenos con anticipación.' },
+        { id: 'oc', nombre: 'Orden de compra', cuando: 'Al adjudicar una cotización', vars: ['proveedor', 'orden', 'total', 'institucion'], asunto: 'Orden de compra {{orden}} · {{institucion}}', cuerpo: 'Estimados {{proveedor}}:\n\nAdjuntamos la orden de compra {{orden}} por {{total}} al precio cotizado.\nQuedamos atentos a la fecha de entrega.' },
+        { id: 'resultado', nombre: 'Resultado de laboratorio', cuando: 'Al validar un resultado', vars: ['paciente', 'examen', 'institucion'], asunto: 'Su resultado de {{examen}} está disponible', cuerpo: 'Estimado/a {{paciente}}:\n\nSu resultado de {{examen}} ya está disponible. Puede retirarlo o consultarlo con su médico tratante.\n{{institucion}}' }
+      ],
+      colaCorreo: [
+        { id: 'MAIL-0001', fecha: dt(0, 8, 22), plantilla: 'factura', pac: 'P-1003', dest: 'luisa.ortega@correo.demo', asunto: 'Factura F-001248 · Policlínica D\'Empaire (demo)', cuerpo: 'Estimado/a Luisa Fernanda Ortega:\n\nAdjuntamos su factura F-001248 por $ 85,00.', estado: 'Enviado', intentos: 1, error: '' },
+        { id: 'MAIL-0002', fecha: dt(0, 8, 5), plantilla: 'cita', pac: 'P-1004', dest: '', asunto: 'Recordatorio: cita con Dra. Gabriela Montiel a las 10:30', cuerpo: 'Estimado/a Rafael Antonio González:\n\nLe recordamos su cita con la Dra. Gabriela Montiel hoy a las 10:30.', estado: 'Fallido', intentos: 3, error: 'Sin correo registrado' }
+      ],
+      tasas: [{ fecha: d(-2), tasa: 247.1, user: 'Ana Fuenmayor' }, { fecha: d(-1), tasa: 247.8, user: 'Ana Fuenmayor' }, { fecha: d(0), tasa: 248.35, user: 'Ana Fuenmayor' }],
+      seguros: [{ id: 'SG1', nombre: 'Particular' }, { id: 'SG2', nombre: 'Seguros Horizonte' }, { id: 'SG3', nombre: 'Seguros Lago (ficticio)' }, { id: 'SG4', nombre: 'Mapfre Salud (ficticio)' }],
+      reportesProg: [
+        { id: 'RP-1', nombre: 'Cierre de caja diario', freq: 'Diario 6:00 p. m.', dest: 'Administración', formato: 'PDF', activo: true },
+        { id: 'RP-2', nombre: 'Censo hospitalario', freq: 'Diario 7:00 a. m.', dest: 'Dirección médica', formato: 'PDF', activo: true },
+        { id: 'RP-3', nombre: 'Inventario bajo mínimo', freq: 'Lunes 8:00 a. m.', dest: 'Compras, Farmacia', formato: 'Excel', activo: true },
+        { id: 'RP-4', nombre: 'Indicadores gerenciales', freq: 'Mensual', dest: 'Junta directiva', formato: 'PDF', activo: false }
+      ],
       cortes: { Desayuno: '06:30', Almuerzo: '10:30', Merienda: '14:30', Cena: '16:30' },
       comidaPersonal: [{ id: 'PERS-001', fecha: dt(0, 7, 20), depto: 'Enfermería', turno: 'Almuerzo', qty: 18, estado: 'Pendiente' }],
       esterilizacion: [
@@ -322,6 +347,8 @@ window.Z = window.Z || {};
     };
     const PRES = { I01: [['Caja x10', 10]], I02: [['Caja x10', 10]], I03: [['Caja x12', 12]], I08: [['Caja x100', 100], ['Bolsa x50', 50]], I10: [['Caja x50', 50]], I12: [['Caja x20', 20]], I14: [['Saco 25 kg', 25]] };
     st.productos.forEach(p => { p.pres = (PRES[p.id] || []).map(x => ({ n: x[0], f: x[1] })); });
+    const CORR = { 'P-1001': 'maria.romero@correo.demo', 'P-1002': 'carlos.ferrer@correo.demo', 'P-1003': 'luisa.ortega@correo.demo', 'P-1005': 'andrea.petit@correo.demo', 'P-1006': 'jose.bracho@correo.demo' };
+    st.pacientes.forEach(p => { if (CORR[p.id]) p.correo = CORR[p.id]; });
     Z.precios(st);
     Z.cotizar(st, st.requisiciones.find(r => r.id === 'REQ-0123'));
     return st;

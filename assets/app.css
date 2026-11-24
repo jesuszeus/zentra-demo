@@ -78,7 +78,7 @@ body.app-shell { height: 100vh; height: 100dvh; overflow: hidden; }
 .btn-primary, .btn-ghost, .btn-soft, .btn-danger, .btn-ok { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; font-weight: 800;
   font-size: .8125rem; border-radius: .75rem; padding: .55rem 1rem; transition: all .15s ease; white-space: nowrap; }
 .btn-primary { background: var(--brand); color: #fff; box-shadow: 0 6px 14px -6px rgba(37,99,235,.6); }
-.btn-primary:hover { background: #1d4ed8; } .btn-primary:active { transform: scale(.97); }
+.btn-primary:hover { background: var(--brand-dark, #1d4ed8); } .btn-primary:active { transform: scale(.97); }
 .btn-ghost { background: #fff; color: #334155; border: 1px solid #e2e8f0; } .btn-ghost:hover { background: #f8fafc; border-color: #cbd5e1; }
 .btn-soft { background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; } .btn-soft:hover { background: #dbeafe; }
 .btn-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; } .btn-ok:hover { background: #d1fae5; }

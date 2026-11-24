@@ -3,6 +3,15 @@
   const S = Z.store, U = Z.ui, F = Z.fmt, h = Z.h;
 
   let fv = '';
+  function repProg(r) {
+    U.editar({ title: r ? 'Editar reporte programado' : 'Programar reporte', icon: 'calendar-clock', okMsg: r ? 'Programación actualizada' : 'Reporte programado',
+      fields: [{ k: 'nombre', label: 'Reporte', type: 'select', span: true, options: ['Cierre de caja diario', 'Censo hospitalario', 'Inventario bajo mínimo', 'Indicadores gerenciales', 'Ventas por medio de pago', 'Cuentas por pagar vencidas', 'Costos de mantenimiento'] },
+               { k: 'freq', label: 'Frecuencia', type: 'select', options: ['Diario 7:00 a. m.', 'Diario 6:00 p. m.', 'Lunes 8:00 a. m.', 'Semanal', 'Mensual'] }, { k: 'formato', label: 'Formato', type: 'select', options: ['PDF', 'Excel'] },
+               { k: 'dest', label: 'Destinatarios', req: true, span: true, ph: 'Áreas o correos' }, { k: 'activo', label: 'Activo', type: 'checkbox' }],
+      data: r || { activo: true, formato: 'PDF', freq: 'Semanal' },
+      extra: r ? [{ label: 'Eliminar', icon: 'trash-2', onClick: () => { S.eliminar('reportesProg', r.id, { mod: 'Reportes', label: (x) => x.nombre }); U.toast('Programación eliminada'); } }] : [],
+      onSave: (v) => S.guardar('reportesProg', Object.assign(r ? { id: r.id } : {}, v), { prefijo: 'RP-', seq: 'rp', w: 1, mod: 'Reportes', label: (x) => 'Reporte programado ' + x.nombre }) });
+  }
   Z.views.reportes = {
     title: 'Reportes',
     desc: 'Indicadores operativos y gerenciales con exportación a PDF y Excel',
@@ -35,10 +44,10 @@
             ventas.map(f => `<tr><td class="mono">${f.id}</td><td class="whitespace-nowrap">${F.fechaHora(f.fecha)}</td><td class="font-semibold">${h(S.pac(f.pac) ? S.pac(f.pac).nombre : '—')}</td><td class="text-xs">${h(f.pagador || 'Paciente')}</td><td>${U.badge(f.estado)}</td><td class="num">${F.usd(f.total)}</td><td class="num text-slate-500">${F.bs(f.total * f.tasa)}</td></tr>`)
               .concat(ventas.length ? [`<tr class="bg-slate-50"><td colspan="5" class="font-black">Total (${ventas.length})</td><td class="num font-black">${F.usd(ventas.reduce((a, f) => a + f.total, 0))}</td><td class="num font-bold">${F.bs(ventas.reduce((a, f) => a + f.total * f.tasa, 0))}</td></tr>`] : []), 'Sin facturas con ese estado'),
           { icon: 'receipt', flush: true, right: exp })}
-        ${U.card('Reportes programados', U.table(['Reporte', 'Frecuencia', 'Destinatarios', 'Formato'], [
-          ['Cierre de caja diario', 'Diario 6:00 p. m.', 'Administración', 'PDF'], ['Censo hospitalario', 'Diario 7:00 a. m.', 'Dirección médica', 'PDF'],
-          ['Inventario bajo mínimo', 'Lunes 8:00 a. m.', 'Compras, Farmacia', 'Excel'], ['Indicadores gerenciales', 'Mensual', 'Junta directiva', 'PDF']]
-          .map(r => `<tr><td class="font-semibold">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${U.badge(r[3], 'slate')}</td></tr>`)), { icon: 'calendar-clock', flush: true })}`;
+        ${U.card('Reportes programados', U.table(['Reporte', 'Frecuencia', 'Destinatarios', 'Formato', 'Estado', ''],
+          s.reportesProg.map(r => `<tr><td class="font-semibold">${h(r.nombre)}</td><td>${h(r.freq)}</td><td>${h(r.dest)}</td><td>${U.badge(r.formato, 'slate')}</td><td>${U.badge(r.activo ? 'Activo' : 'Pausado')}</td>
+            <td>${U.rowActions([{ act: 'rprun', id: r.id, icon: 'play', title: 'Ejecutar ahora' }, { act: 'rptog', id: r.id, icon: r.activo ? 'pause' : 'play-circle', title: r.activo ? 'Pausar' : 'Activar' }, { act: 'rped', id: r.id, icon: 'pencil', label: 'Editar' }])}</td></tr>`)),
+          { icon: 'calendar-clock', flush: true, right: `<button class="btn-primary btn-sm" data-act="rpnew">${U.icon('plus')} Programar reporte</button>` })}`;
 
       const pal = ['#2563eb', '#10b981', '#f59e0b', '#6366f1', '#ef4444', '#06b6d4'];
       const base = { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#f1f5f9' } }, x: { grid: { display: false } } } };
@@ -50,6 +59,11 @@
       root.onclick = (e) => {
         const b = e.target.closest('[data-act]'); if (!b) return;
         if (b.dataset.act === 'fv') { fv = b.dataset.id; return Z.app.refresh(); }
+        const rp = S.s.reportesProg.find(x => x.id === b.dataset.id);
+        if (b.dataset.act === 'rpnew') return repProg(null);
+        if (b.dataset.act === 'rped') return repProg(rp);
+        if (b.dataset.act === 'rptog') { rp.activo = !rp.activo; S.audit('Reportes', (rp.activo ? 'Reporte activado: ' : 'Reporte pausado: ') + rp.nombre, rp.id); S.emit(); return U.toast(rp.activo ? 'Reporte activado' : 'Reporte pausado'); }
+        if (b.dataset.act === 'rprun') { S.audit('Reportes', 'Reporte ejecutado manualmente: ' + rp.nombre, rp.id); S.notificar('Reporte generado', rp.nombre + ' (' + rp.formato + ') enviado a ' + rp.dest + '.', 'file-text', 'reportes'); S.emit(); return U.toast('Reporte generado y enviado a ' + rp.dest); }
         U.soon(b.dataset.act === 'pdf' ? 'este reporte se descarga en PDF' : 'este reporte se descarga en Excel');
       };
     }

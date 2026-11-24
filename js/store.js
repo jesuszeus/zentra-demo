@@ -20,13 +20,42 @@
     emit() { listeners.forEach(fn => fn()); },
 
     /* ---------- sesión ---------- */
-    login(user, pass) {
-      const u = S.s.usuarios.find(x => x.user.toLowerCase() === String(user || '').trim().toLowerCase());
-      if (!u || u.pass !== pass) S.err('Usuario o contraseña incorrectos');
-      if (!u.activo) S.err('Usuario inactivo. Un administrador debe activarlo.');
-      S.session = { user: u.user };
-      S.audit('Seguridad', 'Inicio de sesión', u.user);
+    credenciales(user, pass) {
+      const nombre = String(user || '').trim();
+      const u = S.s.usuarios.find(x => x.user.toLowerCase() === nombre.toLowerCase());
+      const fallo = (m) => { S.s.accesos.unshift({ fecha: now(), user: nombre || '(vacío)', resultado: 'Fallido', motivo: m }); S.err(m === 'Usuario inactivo' ? 'Usuario inactivo. Un administrador debe activarlo.' : m); };
+      if (!u || u.pass !== pass) fallo('Usuario o contraseña incorrectos');
+      if (!u.activo) fallo('Usuario inactivo');
       return u;
+    },
+    necesita2FA(u) { return !!S.s.params.doble && ['admin', 'caja'].includes(u.rol); },
+    abrirSesion(u, doble) {
+      S.session = { user: u.user };
+      S.s.accesos.unshift({ fecha: now(), user: u.user, resultado: 'Correcto', motivo: doble ? 'Doble factor verificado' : '' });
+      S.audit('Seguridad', 'Inicio de sesión', u.user);
+    },
+    login(user, pass) { const u = S.credenciales(user, pass); S.abrirSesion(u); return u; },
+    puede(a) { const u = S.usuario(); if (!u) return true; const r = S.s.roles[u.rol]; return r.mods === '*' || (S.s.acciones[u.rol] || []).includes(a); },
+    exigir(a) { if (!S.puede(a)) S.err('Su rol (' + S.rolLabel() + ') no tiene permiso para ' + ({ anular: 'anular o eliminar', aprobar: 'aprobar' }[a] || a) + '. Pida a un administrador que lo habilite en Configuración → Permisos por acción.'); },
+    toggleAccion(rol, a) {
+      const l = S.s.acciones[rol], i = l.indexOf(a);
+      if (i >= 0) l.splice(i, 1); else l.push(a);
+      S.audit('Usuarios', (i >= 0 ? 'Acción retirada: ' : 'Acción otorgada: ') + a + ' a ' + S.s.roles[rol].label, rol); S.emit();
+    },
+    recuperarClave(dato) {
+      dato = String(dato || '').trim().toLowerCase(); if (!dato) S.err('Escriba su usuario o correo');
+      const u = S.s.usuarios.find(x => x.user.toLowerCase() === dato || (x.correo || '').toLowerCase() === dato);
+      if (!u) S.err('No encontramos ese usuario o correo');
+      S.s.recup = { user: u.user, codigo: '482915' };
+      S.s.accesos.unshift({ fecha: now(), user: u.user, resultado: 'Recuperación', motivo: 'Código enviado a ' + u.correo });
+      return { user: u.user, correo: u.correo, codigo: '482915' };
+    },
+    restablecerClave(codigo, nueva) {
+      if (!S.s.recup || S.s.recup.codigo !== String(codigo).trim()) S.err('Código incorrecto o vencido');
+      if (!nueva || nueva.length < 6) S.err('La contraseña debe tener al menos 6 caracteres');
+      const u = S.s.usuarios.find(x => x.user === S.s.recup.user); u.pass = nueva; S.s.recup = null;
+      S.s.accesos.unshift({ fecha: now(), user: u.user, resultado: 'Recuperación', motivo: 'Contraseña restablecida' });
+      S.audit('Seguridad', 'Contraseña restablecida por recuperación', u.user);
     },
     usuario() { return S.session ? S.s.usuarios.find(u => u.user === S.session.user) : null; },
     rolKey() { const u = S.usuario(); return u ? u.rol : null; },
@@ -314,6 +343,7 @@
       return S.facturar(c.id, opts);
     },
     anularFactura(fid, motivo) {
+      S.exigir('anular');
       const f = S.factura(fid);
       if (!f || f.estado === 'Anulada') S.err('La factura ya está anulada');
       if (!motivo) S.err('Indique el motivo de la anulación');
@@ -379,6 +409,7 @@
       f.estado = 'Pagada';
       S.audit('Facturación', 'Cobro registrado · ' + f.pagos.map(p => p.medio).join(' + ') + (f.igtf ? ' · IGTF $' + f.igtf.toFixed(2) : ''), f.id);
       S.tx('Factura ' + f.id + ' cobrada', ['Facturación', 'Caja', 'Fiscal SENIAT', 'Notificaciones', 'Bitácora'], f.id);
+      S.correo('factura', S.pac(f.pac).correo, { paciente: S.pac(f.pac).nombre, factura: f.id, total: '$ ' + f.total.toFixed(2) }, f.pac);
       S.notificar('Factura ' + f.id + ' enviada', 'La factura en PDF se envió por correo a ' + S.pac(f.pac).nombre + '.', 'mail', 'facturacion');
       S.emit();
     },
@@ -450,6 +481,7 @@
       S.emit(); return 'pendiente';
     },
     resolverAjuste(id, ok, motivo) {
+      S.exigir('aprobar');
       const a = S.s.ajustesPend.find(x => x.id === id);
       if (a.estado !== 'Por aprobar') S.err('El ajuste ya fue resuelto');
       if (ok) { S.ajuste(a.prod, a.tipo, a.qty, a.alm, a.lote, a.vence, a.motivo + ' · aprobó ' + S.user()); a.estado = 'Aprobado'; }
@@ -512,6 +544,7 @@
       S.emit(); return r;
     },
     aprobarRequisicion(id) {
+      S.exigir('aprobar');
       const r = S.s.requisiciones.find(x => x.id === id);
       if (!r || r.estado !== 'Por aprobar') S.err('La requisición no está por aprobar');
       const antes = S.s.cotizaciones.length;
@@ -554,6 +587,7 @@
       const mas = Math.min.apply(null, S.s.cotizaciones.filter(x => x.req === reqId).map(S.totalCot));
       S.audit('Compras', 'Cotización ' + cotId + ' adjudicada a ' + S.prov(c.prov).nombre + ' por $' + S.totalCot(c).toFixed(2) + (S.totalCot(c) > mas + 0.005 ? ' (no es la más económica)' : ''), oc.id);
       S.tx('Orden ' + oc.id + ' adjudicada a ' + S.prov(c.prov).nombre, ['Compras', 'Proveedores', 'Notificaciones', 'Bitácora'], oc.id);
+      S.correo('oc', 'compras@' + S.prov(c.prov).nombre.toLowerCase().replace(/[^a-z]+/g, '') + '.demo', { proveedor: S.prov(c.prov).nombre, orden: oc.id, total: '$ ' + S.totalCot(c).toFixed(2) });
       S.notificar('Orden ' + oc.id + ' enviada', 'Se envió por correo a ' + S.prov(c.prov).nombre + ' al precio cotizado.', 'send', 'compras');
       S.emit(); return oc;
     },
@@ -632,6 +666,7 @@
       S.s.citas.push(c); S.s.citas.sort((a, b) => a.hora.localeCompare(b.hora));
       S.audit('Citas', 'Cita agendada con ' + S.med(medId).nombre + ' a las ' + hora, c.id);
       S.tx('Cita ' + c.hora + ' con ' + S.med(medId).nombre, ['Citas', 'Notificaciones (recordatorio)', 'Bitácora'], c.id);
+      S.correo('cita', S.pac(pacId).correo, { paciente: S.pac(pacId).nombre, medico: S.med(medId).nombre, hora }, pacId);
       S.notificar('Recordatorio programado', 'Se enviará por correo a ' + S.pac(pacId).nombre + ' 24 h antes de su cita de las ' + hora + '.', 'mail', 'citas');
       S.emit(); return c;
     },
@@ -778,6 +813,7 @@
       o.estado = estado; if (resultado != null) o.resultado = resultado;
       if (estado === 'Validada') {
         S._hce(o.pac).evol.unshift({ fecha: now(), autor: 'Laboratorio', tipo: 'Resultado', nota: (correccion ? '[Corregido] ' : '') + o.examen + ': ' + o.resultado });
+        S.correo('resultado', S.pac(o.pac).correo, { paciente: S.pac(o.pac).nombre, examen: o.examen }, o.pac);
         S.notificar('Resultado ' + (correccion ? 'corregido' : 'disponible'), o.examen + ' de ' + S.pac(o.pac).nombre + ' ya está en la historia clínica.', 'flask-conical', 'hce');
       }
       S.audit('Laboratorio', correccion ? 'Resultado corregido' : 'Orden ' + estado.toLowerCase(), id);
@@ -957,12 +993,31 @@
       return n;
     },
 
+    /* ---------- M02 · Correo ---------- */
+    correo(plId, dest, vars, pacId) {
+      const pl = S.s.plantillasCorreo.find(p => p.id === plId); vars = Object.assign({ institucion: S.s.params.nombreInst }, vars);
+      const fill = (t) => t.replace(/\{\{(\w+)\}\}/g, (m, k) => vars[k] != null ? vars[k] : m);
+      const m = { id: 'MAIL-' + pad(++S.s.seq.mail, 4), fecha: now(), plantilla: plId, pac: pacId || null, dest: dest || '', asunto: fill(pl.asunto), cuerpo: fill(pl.cuerpo), estado: dest ? 'Enviado' : 'Fallido', intentos: 1, error: dest ? '' : 'Sin correo registrado' };
+      S.s.colaCorreo.unshift(m);
+      if (!dest) S.notificar('Correo no enviado', m.asunto + ': el paciente no tiene correo. Edite su ficha y reintente en Configuración → Correo.', 'mail-x', 'configuracion');
+      return m;
+    },
+    reintentarCorreo(id) {
+      const m = S.s.colaCorreo.find(x => x.id === id);
+      const dest = m.pac ? (S.pac(m.pac) || {}).correo : m.dest;
+      if (!dest) S.err('El paciente sigue sin correo: edite su ficha en Pacientes y vuelva a intentar');
+      m.dest = dest; m.estado = 'Enviado'; m.error = ''; m.intentos++;
+      S.audit('Correo', 'Reintento exitoso ' + id + ' → ' + dest, id); S.tx('Correo ' + id + ' reenviado', ['Notificaciones', 'Bitácora'], id); S.emit();
+    },
+    guardarPlantilla(id, d) { Object.assign(S.s.plantillasCorreo.find(p => p.id === id), { asunto: d.asunto, cuerpo: d.cuerpo }); S.audit('Correo', 'Plantilla editada: ' + id, id); S.emit(); },
+
     /* ---------- M16 · Configuración ---------- */
     setParams(d) {
       const P = S.s.params;
       ['tasaBCV', 'iva', 'igtf'].forEach(k => { if (d[k] != null && !(+d[k] >= 0)) S.err('Valor inválido en ' + k); });
       if (+d.nextFactura < P.nextFactura && d.nextFactura != null) S.err('El correlativo de factura no puede retroceder');
       const cambios = Object.keys(d).filter(k => P[k] !== d[k]);
+      if (d.tasaBCV != null && +d.tasaBCV !== P.tasaBCV) S.s.tasas.push({ fecha: hoy(), tasa: +d.tasaBCV, user: S.user() });
       Object.assign(P, d);
       S.audit('Configuración', 'Parámetros actualizados: ' + (cambios.join(', ') || 'sin cambios'), 'PARAM');
       S.tx('Parámetros del sistema actualizados', ['Configuración', 'Facturación', 'Bitácora'], 'PARAM');

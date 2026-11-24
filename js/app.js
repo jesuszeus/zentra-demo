@@ -27,6 +27,7 @@
   ];
   const ALL = MENU.flatMap(g => g.items);
   const $ = (id) => document.getElementById(id);
+  const TEMAS = { blue: ['#2563eb', '#1d4ed8', '#1e40af'], emerald: ['#059669', '#047857', '#065f46'], violet: ['#7c3aed', '#6d28d9', '#5b21b6'], teal: ['#0d9488', '#0f766e', '#115e59'] };
   const initials = (n) => n.replace(/^(Dra?\.|Lcda?\.)\s*/, '').split(' ').map(x => x[0]).slice(0, 2).join('');
 
   const App = {
@@ -39,8 +40,9 @@
     },
 
     /* ---------- Acceso ---------- */
+    applyTheme() { const t = TEMAS[S.s.params.acento] || TEMAS.blue, st = document.documentElement.style; st.setProperty('--brand', t[0]); st.setProperty('--brand-dark', t[1]); st.setProperty('--sb-active', t[2]); },
     renderLogin(msg) {
-      U.destroyCharts();
+      App.applyTheme(); U.destroyCharts();
       document.body.classList.remove('menu-open', 'tx-open', 'app-shell');
       const demo = S.s.usuarios.filter(u => u.activo);
       $('app').innerHTML = `
@@ -59,6 +61,7 @@
               <div class="relative"><input id="lg-p" type="password" class="input pl-10 pr-10 py-3" placeholder="••••••••" autocomplete="off">
               <span class="absolute left-3.5 top-3.5 text-slate-400">${U.icon('lock')}</span>
               <button type="button" id="lg-eye" class="absolute right-3 top-3 text-slate-400 hover:text-slate-600" aria-label="Mostrar contraseña">${U.icon('eye')}</button></div></div>
+            <div class="text-right -mt-2"><button type="button" id="lg-forgot" class="link text-xs">¿Olvidó su contraseña?</button></div>
             <p id="lg-err" class="${msg ? '' : 'hidden'} text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">${h(msg || '')}</p>
             <button type="submit" class="w-full btn-primary py-3 text-sm">${U.icon('log-in')} Iniciar sesión</button>
           </form>
@@ -76,10 +79,36 @@
       $('lg-eye').onclick = () => { const p = $('lg-p'); p.type = p.type === 'password' ? 'text' : 'password'; };
       $('login-form').addEventListener('submit', (e) => {
         e.preventDefault();
-        try { S.login($('lg-u').value, $('lg-p').value); }
+        let u;
+        try { u = S.credenciales($('lg-u').value, $('lg-p').value); }
         catch (er) { if (!er.demo) throw er; const m = $('lg-err'); m.textContent = er.message; m.classList.remove('hidden'); return; }
-        App.enter();
+        if (S.necesita2FA(u)) return App.paso2FA(u);
+        S.abrirSesion(u); App.enter();
       });
+      $('lg-forgot').onclick = () => App.recuperar();
+    },
+    paso2FA(u) {
+      U.modal({ title: 'Verificación en dos pasos', icon: 'shield-check',
+        body: `<p class="text-sm text-slate-600 mb-4">Ingrese el código de 6 dígitos enviado a <b>${h(u.correo || 'su correo')}</b>.</p>
+          <input id="f2" class="input text-center text-2xl tracking-[.5em] font-black" maxlength="6" inputmode="numeric" placeholder="••••••">
+          <p class="text-[11px] text-amber-700 font-bold mt-3">Demo: el código es 123456 <button type="button" id="f2-fill" class="link ml-1">usar</button></p>
+          <p data-err class="hidden mt-3 text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>`,
+        onOpen: (b) => { b.querySelector('#f2-fill').onclick = () => { b.querySelector('#f2').value = '123456'; }; setTimeout(() => b.querySelector('#f2').focus(), 60); },
+        actions: [{ label: 'Cancelar' }, { label: 'Verificar', primary: true, icon: 'check', onClick: (b) => {
+          if (b.querySelector('#f2').value.trim() !== '123456') { S.s.accesos.unshift({ fecha: new Date().toISOString(), user: u.user, resultado: 'Fallido', motivo: 'Código de doble factor incorrecto' }); const e = b.querySelector('[data-err]'); e.textContent = 'Código incorrecto'; e.classList.remove('hidden'); return false; }
+          S.abrirSesion(u, true); App.enter(); } }] });
+    },
+    recuperar() {
+      U.editar({ title: 'Recuperar contraseña', icon: 'key-round', saveLabel: 'Enviar código', saveIcon: 'send', okMsg: false,
+        intro: '<p class="text-sm text-slate-600 mb-4">Le enviamos un código al correo registrado para verificar su identidad.</p>',
+        fields: [{ k: 'u', label: 'Usuario o correo', req: true, span: true, ph: 'admin o admin@demo.local' }],
+        onSave: (v) => { const r = S.recuperarClave(v.u); setTimeout(() => App.restablecer(r), 40); } });
+    },
+    restablecer(r) {
+      U.editar({ title: 'Nueva contraseña', icon: 'lock', saveLabel: 'Cambiar contraseña', okMsg: 'Contraseña actualizada. Ya puede iniciar sesión.',
+        intro: `<p class="text-sm text-slate-600 mb-1">Enviamos un código a <b>${h(r.correo || '')}</b> para el usuario <b>${h(r.user)}</b>.</p><p class="text-[11px] text-amber-700 font-bold mb-4">Demo: el código es ${r.codigo}</p>`,
+        fields: [{ k: 'c', label: 'Código recibido', req: true, span: true }, { k: 'p', label: 'Nueva contraseña (mínimo 6)', req: true, span: true }],
+        onSave: (v) => S.restablecerClave(v.c, v.p) });
     },
     enter() {
       App.renderShell();
@@ -90,6 +119,7 @@
     },
     login(user) { const u = S.s.usuarios.find(x => x.user === user); S.login(u.user, u.pass); App.enter(); },
     logout() {
+      S.s.accesos.unshift({ fecha: new Date().toISOString(), user: S.session && S.session.user, resultado: 'Cierre', motivo: '' });
       S.audit('Seguridad', 'Cierre de sesión', S.session && S.session.user);
       S.session = null; App.current = null;
       if (Z.tour) Z.tour.stop();
@@ -107,7 +137,7 @@
           <div class="px-5 py-4 border-b border-slate-800 flex items-center gap-3 shrink-0">
             <div class="logo-box p-2.5 rounded-xl text-white">${U.icon('activity', 'w-6 h-6')}</div>
             <div class="min-w-0"><h1 class="font-black text-lg tracking-wider text-white leading-tight">ZENTRA</h1>
-            <p class="text-[10px] text-slate-400 font-extrabold uppercase tracking-widest truncate">Policlínica D'Empaire</p></div>
+            <p class="text-[10px] text-slate-400 font-extrabold uppercase tracking-widest truncate" id="sb-inst">Policlínica D'Empaire</p></div>
             <button class="ml-auto lg:hidden text-slate-400 p-1" data-menu-close aria-label="Cerrar menú">${U.icon('x', 'w-5 h-5')}</button>
           </div>
           <nav id="sb-nav" class="flex-1 min-h-0 overflow-y-auto px-3 pb-3"></nav>
@@ -172,6 +202,7 @@
     /* Partes del marco que dependen del estado (usuario, permisos, contadores) */
     renderChrome() {
       const u = S.usuario(); if (!u || !$('sb-nav')) return;
+      App.applyTheme(); $('sb-inst').textContent = S.s.params.nombreInst;
       $('sb-nav').innerHTML = App.navHtml();
       $('hdr-user').textContent = u.nombre; $('hdr-rol').textContent = S.rolLabel(); $('hdr-av').textContent = initials(u.nombre);
       const nt = S.s.notifs.filter(n => !n.leida).length, nc = $('notif-count');
