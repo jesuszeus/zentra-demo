@@ -1,0 +1,669 @@
+/* Zentra · Demo — estado en memoria y acciones transaccionales.
+   Cada acción toca todos los módulos involucrados, escribe en la bitácora y publica una transacción.
+   No se usa localStorage, sessionStorage ni cookies: nada se guarda. */
+(function () {
+  const listeners = [];
+  const pad = (n, w) => String(n).padStart(w, '0');
+  const now = () => new Date().toISOString();
+  const hoy = () => now().slice(0, 10);
+
+  const S = {
+    s: null,
+    session: null,
+
+    reset() {
+      S.s = Z.seedFactory();
+      S.s.camas.filter(c => c.pac).forEach(c => S._comanda(c, 'Almuerzo', true));
+      S.emit();
+    },
+    on(fn) { listeners.push(fn); },
+    emit() { listeners.forEach(fn => fn()); },
+
+    /* ---------- sesión ---------- */
+    login(user, pass) {
+      const u = S.s.usuarios.find(x => x.user.toLowerCase() === String(user || '').trim().toLowerCase());
+      if (!u || u.pass !== pass) S.err('Usuario o contraseña incorrectos');
+      if (!u.activo) S.err('Usuario inactivo. Un administrador debe activarlo.');
+      S.session = { user: u.user };
+      S.audit('Seguridad', 'Inicio de sesión', u.user);
+      return u;
+    },
+    usuario() { return S.session ? S.s.usuarios.find(u => u.user === S.session.user) : null; },
+    rolKey() { const u = S.usuario(); return u ? u.rol : null; },
+    user() { const u = S.usuario(); return u ? u.nombre : 'Sistema'; },
+    rolLabel() { const u = S.usuario(); return u ? S.s.roles[u.rol].label : ''; },
+
+    /* ---------- utilidades ---------- */
+    pac(id) { return S.s.pacientes.find(p => p.id === id); },
+    prod(id) { return S.s.productos.find(p => p.id === id); },
+    med(id) { return S.s.medicos.find(m => m.id === id) || { nombre: '(médico eliminado)', esp: '', cons: '' }; },
+    prov(id) { return S.s.proveedores.find(p => p.id === id) || { nombre: '—', pago: '' }; },
+    cuenta(id) { return S.s.cuentas.find(c => c.id === id); },
+    factura(id) { return S.s.facturas.find(f => f.id === id); },
+    alm(id) { return S.s.almacenes.find(a => a.id === id); },
+    stock(prodId, alm) {
+      const p = S.prod(prodId); if (!p) return 0;
+      return p.lotes.filter(l => !alm || l.alm === alm).reduce((a, l) => a + l.qty, 0);
+    },
+    cuentaAbiertaDe(pacId) { return S.s.cuentas.find(c => c.pac === pacId && c.estado === 'Abierta'); },
+    totales(items, descPct) {
+      const d = Math.min(Math.max(+descPct || 0, 0), 100) / 100;
+      const subtotal = items.reduce((a, i) => a + i.qty * i.precio, 0);
+      const base = items.filter(i => i.iva).reduce((a, i) => a + i.qty * i.precio, 0) * (1 - d);
+      const descMonto = subtotal * d;
+      const ivaMonto = base * S.s.params.iva;
+      return { subtotal, descMonto, base, ivaMonto, total: subtotal - descMonto + ivaMonto };
+    },
+    err(msg) { const e = new Error(msg); e.demo = true; throw e; },
+
+    audit(mod, accion, ref) {
+      S.s.bitacora.unshift({ fecha: now(), user: S.user(), rol: S.rolLabel(), mod, accion, ref: ref || '' });
+    },
+    tx(titulo, modulos, ref) {
+      S.s.transacciones.unshift({ fecha: now(), titulo, modulos, ref });
+      if (Z.ui) Z.ui.pulseTx();
+    },
+    notificar(titulo, texto, icon, vista) {
+      S.s.notifs.unshift({ fecha: now(), titulo, texto, icon: icon || 'bell', vista: vista || '', leida: false });
+    },
+    leerNotifs() { S.s.notifs.forEach(n => { n.leida = true; }); S.emit(); },
+    _checkStock(prodId) {
+      const p = S.prod(prodId);
+      if (p && S.stock(prodId) < p.min && !S.s.notifs.some(n => !n.leida && n.titulo === 'Bajo mínimo: ' + p.nombre))
+        S.notificar('Bajo mínimo: ' + p.nombre, 'Existencia ' + S.stock(prodId) + ', mínimo ' + p.min + '. Genere una requisición.', 'alert-triangle', 'inventario');
+    },
+    _kardex(tipo, prod, lote, qty, alm, ref) {
+      S.s.kardex.unshift({ id: 'K-' + pad(++S.s.seq.kdx, 4), fecha: now(), tipo, prod, lote, qty, alm, ref, user: S.user() });
+    },
+    _comanda(cama, turno, seed) {
+      const p = S.pac(cama.pac);
+      S.s.comandas.unshift({ id: 'CM-' + pad(++S.s.seq.cmd, 4), cama: cama.id, pac: cama.pac, dieta: cama.dieta || 'Normal', turno,
+        alergias: p ? p.alergias.slice() : [], estado: seed && cama.id === '203' ? 'Despachada' : 'Pendiente' });
+    },
+
+    /* ---------- CRUD genérico (catálogos) ---------- */
+    guardar(col, item, o) {
+      const list = S.s[col];
+      if (item.id && list.some(x => x.id === item.id)) {
+        Object.assign(list.find(x => x.id === item.id), item);
+        S.audit(o.mod, 'Editado: ' + o.label(item), item.id);
+        S.tx(o.label(item) + ' editado', [o.mod, 'Bitácora'], item.id);
+      } else {
+        item.id = o.prefijo + pad(++S.s.seq[o.seq], o.w || 2);
+        list.push(item);
+        S.audit(o.mod, 'Creado: ' + o.label(item), item.id);
+        S.tx(o.label(item) + ' creado', [o.mod, 'Bitácora'], item.id);
+      }
+      S.emit(); return item;
+    },
+    eliminar(col, id, o) {
+      const list = S.s[col], it = list.find(x => x.id === id);
+      if (o.enUso && o.enUso(it)) S.err(o.motivo || 'No se puede eliminar: tiene movimientos registrados');
+      S.s[col] = list.filter(x => x.id !== id);
+      S.audit(o.mod, 'Eliminado: ' + o.label(it), id);
+      S.tx(o.label(it) + ' eliminado', [o.mod, 'Bitácora'], id);
+      S.emit();
+    },
+
+    /* ---------- M01 · Usuarios y permisos ---------- */
+    guardarUsuario(d, original) {
+      d.user = (d.user || '').trim().toLowerCase();
+      if (!/^[a-z0-9._-]{3,}$/.test(d.user)) S.err('El usuario debe tener al menos 3 caracteres (letras, números, punto o guion)');
+      if (!original && S.s.usuarios.some(u => u.user === d.user)) S.err('Ese usuario ya existe');
+      if (original && original !== d.user && S.s.usuarios.some(u => u.user === d.user)) S.err('Ese usuario ya existe');
+      if (!original && !d.pass) S.err('Asigne una contraseña');
+      if (original === (S.session && S.session.user) && !d.activo) S.err('No puede desactivar su propio usuario');
+      if (original) {
+        const u = S.s.usuarios.find(x => x.user === original);
+        Object.assign(u, d, { pass: d.pass || u.pass });
+        if (S.session && S.session.user === original) S.session.user = d.user;
+        S.audit('Usuarios', 'Usuario editado', d.user);
+      } else { S.s.usuarios.push(d); S.audit('Usuarios', 'Usuario creado con rol ' + S.s.roles[d.rol].label, d.user); }
+      S.tx('Usuario ' + d.user + (original ? ' editado' : ' creado'), ['Usuarios y roles', 'Bitácora'], d.user);
+      S.emit();
+    },
+    togglePermiso(rol, mod) {
+      const r = S.s.roles[rol]; if (r.mods === '*') return;
+      const i = r.mods.indexOf(mod);
+      if (i >= 0) r.mods.splice(i, 1); else r.mods.push(mod);
+      if (mod === 'quirofano' && i < 0 && !r.mods.includes('monitor')) r.mods.push('monitor');
+      S.audit('Usuarios', (i >= 0 ? 'Permiso retirado: ' : 'Permiso otorgado: ') + mod + ' a ' + r.label, rol);
+      S.emit();
+    },
+
+    /* ---------- M04 · Pacientes y cuentas ---------- */
+    registrarPaciente(d) {
+      const ced = (d.cedula || '').trim().toUpperCase();
+      if (!ced || !d.nombre) S.err('Cédula y nombre son obligatorios');
+      if (S.s.pacientes.some(p => p.cedula.replace(/\W/g, '') === ced.replace(/\W/g, ''))) S.err('Ya existe un paciente con esa cédula');
+      const p = { id: 'P-' + (++S.s.seq.pac), cedula: ced, nombre: d.nombre.trim(), nac: d.nac || '', sexo: d.sexo || 'F', tel: d.tel || '', correo: d.correo || '',
+        seguro: d.seguro || 'Particular', sangre: d.sangre || '', alergias: d.alergias || [], antecedentes: d.antecedentes || [] };
+      S.s.pacientes.unshift(p);
+      S.audit('Pacientes', 'Paciente creado', p.id);
+      S.tx('Paciente ' + p.nombre + ' registrado', ['Pacientes', 'Bitácora'], p.id);
+      S.emit(); return p;
+    },
+    editarPaciente(id, d) {
+      const p = S.pac(id), ced = (d.cedula || '').trim().toUpperCase();
+      if (!ced || !d.nombre) S.err('Cédula y nombre son obligatorios');
+      if (S.s.pacientes.some(x => x.id !== id && x.cedula.replace(/\W/g, '') === ced.replace(/\W/g, ''))) S.err('Ya existe otro paciente con esa cédula');
+      Object.assign(p, d, { cedula: ced });
+      S.audit('Pacientes', 'Ficha editada', id);
+      S.tx('Ficha de ' + p.nombre + ' actualizada', ['Pacientes', 'Bitácora'], id);
+      S.emit();
+    },
+    eliminarPaciente(id) {
+      const s = S.s;
+      if (s.cuentas.some(c => c.pac === id) || s.citas.some(c => c.pac === id) || s.camas.some(c => c.pac === id) || s.facturas.some(f => f.pac === id))
+        S.err('No se puede eliminar: tiene cuentas, citas o facturas registradas');
+      const p = S.pac(id); s.pacientes = s.pacientes.filter(x => x.id !== id);
+      S.audit('Pacientes', 'Paciente eliminado: ' + p.nombre, id);
+      S.tx('Paciente ' + p.nombre + ' eliminado', ['Pacientes', 'Bitácora'], id);
+      S.emit();
+    },
+    abrirCuenta(pacId, tipo) {
+      const existente = S.cuentaAbiertaDe(pacId);
+      if (existente) return existente;
+      const c = { id: 'C-' + (++S.s.seq.cta), pac: pacId, tipo: tipo || 'Ambulatoria', abierta: hoy(), estado: 'Abierta', items: [] };
+      S.s.cuentas.unshift(c);
+      S.audit('Pacientes', 'Cuenta de ingreso abierta (' + c.tipo + ')', c.id);
+      return c;
+    },
+    cargarServicio(cuentaId, servId, qty, silent) {
+      const c = S.cuenta(cuentaId), sv = S.s.servicios.find(x => x.id === servId);
+      if (!c || c.estado !== 'Abierta') S.err('La cuenta no está abierta');
+      if (!sv) S.err('Servicio no encontrado');
+      qty = Math.max(1, +qty || 1);
+      c.items.push({ t: 'S', ref: sv.id, desc: sv.nombre, qty, precio: sv.precio, iva: sv.iva });
+      S.audit('Pacientes', 'Cargo de servicio: ' + sv.nombre + ' × ' + qty, c.id);
+      if (!silent) { S.tx('Cargo ' + sv.nombre + ' a ' + c.id, ['Cuentas', 'Bitácora'], c.id); S.emit(); }
+    },
+    cargarInsumo(cuentaId, prodId, qty, alm) {
+      const c = S.cuenta(cuentaId), p = S.prod(prodId);
+      alm = alm || 'FAR'; qty = Math.max(1, +qty || 1);
+      if (!c || c.estado !== 'Abierta') S.err('La cuenta no está abierta');
+      if (S.stock(prodId, alm) < qty) S.err('Existencia insuficiente en ' + S.alm(alm).nombre + ' (' + S.stock(prodId, alm) + ' disponibles)');
+      let falta = qty; const usados = [];
+      p.lotes.filter(l => l.alm === alm && l.qty > 0).sort((a, b) => a.vence.localeCompare(b.vence)).forEach(l => {
+        if (!falta) return; const t = Math.min(l.qty, falta); l.qty -= t; falta -= t; usados.push({ lote: l.lote, alm, vence: l.vence, qty: t });
+      });
+      p.lotes = p.lotes.filter(l => l.qty > 0);
+      usados.forEach(u => S._kardex('Salida', prodId, u.lote, u.qty, alm, c.id));
+      c.items.push({ t: 'I', ref: p.id, desc: p.nombre, qty, precio: p.precio, iva: false, lotes: usados });
+      S.audit('Inventario', 'Salida a cuenta: ' + p.nombre + ' × ' + qty + ' (lote ' + usados.map(u => u.lote).join(', ') + ')', c.id);
+      S.tx(qty + ' × ' + p.nombre + ' cargado a ' + c.id, ['Cuentas', 'Inventario', 'Kardex', 'Bitácora'], c.id);
+      S._checkStock(prodId);
+      S.emit();
+    },
+    quitarCargo(cuentaId, idx) {
+      const c = S.cuenta(cuentaId);
+      if (!c || c.estado !== 'Abierta') S.err('Solo se corrigen cuentas abiertas');
+      const it = c.items[idx];
+      const mods = ['Cuentas', 'Bitácora'];
+      if (it.t === 'I') {
+        const p = S.prod(it.ref);
+        (it.lotes || [{ lote: 'DEV-' + c.id, alm: 'FAR', vence: hoy(), qty: it.qty }]).forEach(u => {
+          const l = p.lotes.find(x => x.lote === u.lote && x.alm === u.alm);
+          if (l) l.qty += u.qty; else p.lotes.push({ lote: u.lote, vence: u.vence, alm: u.alm, qty: u.qty });
+          S._kardex('Entrada', it.ref, u.lote, u.qty, u.alm, 'Devolución ' + c.id);
+        });
+        mods.splice(1, 0, 'Inventario', 'Kardex');
+      }
+      c.items.splice(idx, 1);
+      S.audit('Pacientes', 'Cargo anulado: ' + it.desc + ' × ' + it.qty, c.id);
+      S.tx('Cargo ' + it.desc + ' quitado de ' + c.id + (it.t === 'I' ? ' · devuelto a su lote' : ''), mods, c.id);
+      S.emit();
+    },
+
+    /* ---------- M13 + M17 · Facturación, cobro y caja ---------- */
+    _emitir(pacId, cuentaId, items, opts) {
+      opts = opts || {};
+      const t = S.totales(items, opts.descuento), P = S.s.params;
+      const f = { id: 'F-' + pad(P.nextFactura++, 6), control: '00-' + pad(P.nextControl++, 6), fecha: now(), pac: pacId, cuenta: cuentaId,
+        items: items.map(i => ({ desc: i.desc, qty: i.qty, precio: i.precio, iva: i.iva })), subtotal: t.subtotal, descPct: +opts.descuento || 0, descMonto: t.descMonto,
+        ivaMonto: t.ivaMonto, ivaPct: P.iva, total: +t.total.toFixed(2), tasa: P.tasaBCV, igtf: 0, estado: 'Por cobrar', pagos: [], pagador: opts.pagador || 'Paciente' };
+      S.s.facturas.unshift(f);
+      return f;
+    },
+    facturar(cuentaId, opts) {
+      const c = S.cuenta(cuentaId);
+      if (!c || c.estado !== 'Abierta') S.err('La cuenta no está abierta');
+      if (!c.items.length) S.err('La cuenta no tiene cargos');
+      const f = S._emitir(c.pac, c.id, c.items, opts);
+      c.estado = 'Facturada'; c.factura = f.id;
+      const cama = S.s.camas.find(x => x.cuenta === c.id); if (cama) cama.cuenta = null;
+      S.audit('Facturación', 'Factura emitida por medio fiscal · control ' + f.control + (f.descPct ? ' · descuento ' + f.descPct + ' %' : ''), f.id);
+      S.tx('Factura ' + f.id + ' emitida', ['Facturación', 'Fiscal SENIAT', 'Cuentas', 'Bitácora'], f.id);
+      S.emit(); return f;
+    },
+    facturaDirecta(pacId, lineas, opts) {
+      if (!pacId) S.err('Seleccione el paciente');
+      lineas = lineas.filter(l => l.serv && +l.qty > 0);
+      if (!lineas.length) S.err('Agregue al menos una línea');
+      const items = lineas.map(l => { const sv = S.s.servicios.find(x => x.id === l.serv); return { t: 'S', ref: sv.id, desc: sv.nombre, qty: +l.qty, precio: sv.precio, iva: sv.iva }; });
+      const c = { id: 'C-' + (++S.s.seq.cta), pac: pacId, tipo: 'Venta directa', abierta: hoy(), estado: 'Abierta', items };
+      S.s.cuentas.unshift(c);
+      return S.facturar(c.id, opts);
+    },
+    anularFactura(fid, motivo) {
+      const f = S.factura(fid);
+      if (!f || f.estado === 'Anulada') S.err('La factura ya está anulada');
+      if (!motivo) S.err('Indique el motivo de la anulación');
+      const nc = 'NC-' + pad(S.s.params.nextNC++, 5);
+      f.estado = 'Anulada'; f.anulacion = { nc, motivo, fecha: now(), user: S.user() };
+      S.s.notasCredito.unshift({ id: nc, factura: f.id, fecha: now(), monto: f.total, motivo });
+      S.audit('Facturación', 'Factura anulada con ' + nc + ': ' + motivo, f.id);
+      S.tx('Factura ' + f.id + ' anulada · ' + nc, ['Facturación', 'Fiscal SENIAT', 'Caja', 'Bitácora'], f.id);
+      S.emit(); return nc;
+    },
+    cobrar(facturaId, divisaUSD, medioDivisa, medioBs) {
+      const f = S.factura(facturaId);
+      if (!f || f.estado !== 'Por cobrar') S.err('La factura no está por cobrar');
+      const divisa = Math.min(Math.max(0, +divisaUSD || 0), f.total);
+      const resto = +(f.total - divisa).toFixed(2);
+      f.igtf = +(divisa * S.s.params.igtf).toFixed(2);
+      f.pagos = [];
+      if (divisa > 0) f.pagos.push({ medio: medioDivisa || 'Efectivo USD', usd: divisa });
+      if (resto > 0) f.pagos.push({ medio: medioBs || 'Transferencia Bs', usd: resto, bs: resto * f.tasa });
+      f.estado = 'Pagada';
+      S.audit('Facturación', 'Cobro registrado · ' + f.pagos.map(p => p.medio).join(' + ') + (f.igtf ? ' · IGTF $' + f.igtf.toFixed(2) : ''), f.id);
+      S.tx('Factura ' + f.id + ' cobrada', ['Facturación', 'Caja', 'Fiscal SENIAT', 'Notificaciones', 'Bitácora'], f.id);
+      S.notificar('Factura ' + f.id + ' enviada', 'La factura en PDF se envió por correo a ' + S.pac(f.pac).nombre + '.', 'mail', 'facturacion');
+      S.emit();
+    },
+    cerrarCaja() {
+      const pagadas = S.s.facturas.filter(f => f.estado === 'Pagada' && f.fecha.slice(0, 10) === hoy());
+      const porMedio = {};
+      pagadas.forEach(f => f.pagos.forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
+      const igtf = pagadas.reduce((a, f) => a + (f.igtf || 0), 0);
+      const cierre = { fecha: now(), facturas: pagadas.length, porMedio, igtf, total: pagadas.reduce((a, f) => a + f.total, 0), user: S.user() };
+      S.s.cierres.unshift(cierre); S.s.params.cajaAbierta = false;
+      S.audit('Facturación', 'Cierre de caja · ' + pagadas.length + ' facturas', 'CAJA-01');
+      S.tx('Cierre de caja (' + pagadas.length + ' facturas)', ['Caja', 'Reportes', 'Bitácora'], 'CAJA-01');
+      S.emit(); return cierre;
+    },
+    abrirCaja() { S.s.params.cajaAbierta = true; S.audit('Facturación', 'Apertura de caja', 'CAJA-01'); S.emit(); },
+
+    /* ---------- M03 · Inventario ---------- */
+    transferir(prodId, from, to, qty) {
+      const p = S.prod(prodId); qty = +qty;
+      if (!qty || qty < 1) S.err('Cantidad inválida');
+      if (from === to) S.err('Origen y destino deben ser distintos');
+      if (S.stock(prodId, from) < qty) S.err('Existencia insuficiente en ' + S.alm(from).nombre);
+      let falta = qty;
+      p.lotes.filter(l => l.alm === from).sort((a, b) => a.vence.localeCompare(b.vence)).forEach(l => {
+        if (!falta) return; const t = Math.min(l.qty, falta); l.qty -= t; falta -= t;
+        const dest = p.lotes.find(x => x.alm === to && x.lote === l.lote);
+        if (dest) dest.qty += t; else p.lotes.push({ lote: l.lote, vence: l.vence, alm: to, qty: t });
+        const ref = 'TR ' + from + '→' + to;
+        S._kardex('Salida', prodId, l.lote, t, from, ref); S._kardex('Entrada', prodId, l.lote, t, to, ref);
+      });
+      p.lotes = p.lotes.filter(l => l.qty > 0);
+      S.audit('Inventario', 'Transferencia ' + p.nombre + ' × ' + qty + ' ' + from + '→' + to, prodId);
+      S.tx('Transferencia ' + qty + ' × ' + p.nombre, ['Inventario', 'Kardex', 'Bitácora'], prodId);
+      S.emit();
+    },
+    ajuste(prodId, tipo, qty, alm, lote, vence, motivo) {
+      const p = S.prod(prodId); qty = +qty;
+      if (!(qty > 0)) S.err('Cantidad inválida');
+      if (!motivo) S.err('Indique el motivo del ajuste');
+      if (tipo === 'Entrada') {
+        lote = (lote || '').trim() || 'AJ-' + (++S.s.seq.lote);
+        const l = p.lotes.find(x => x.lote === lote && x.alm === alm);
+        if (l) l.qty += qty; else p.lotes.push({ lote, vence: vence || hoy(), alm, qty });
+        S._kardex('Entrada', prodId, lote, qty, alm, 'Ajuste: ' + motivo);
+      } else {
+        if (S.stock(prodId, alm) < qty) S.err('Existencia insuficiente en ' + S.alm(alm).nombre);
+        let falta = qty;
+        p.lotes.filter(l => l.alm === alm).sort((a, b) => a.vence.localeCompare(b.vence)).forEach(l => {
+          if (!falta) return; const t = Math.min(l.qty, falta); l.qty -= t; falta -= t; S._kardex('Salida', prodId, l.lote, t, alm, 'Ajuste: ' + motivo);
+        });
+        p.lotes = p.lotes.filter(l => l.qty > 0);
+        S._checkStock(prodId);
+      }
+      S.audit('Inventario', 'Ajuste de ' + tipo.toLowerCase() + ' ' + p.nombre + ' × ' + qty + ' (' + motivo + ')', prodId);
+      S.tx('Ajuste de ' + tipo.toLowerCase() + ': ' + qty + ' × ' + p.nombre, ['Inventario', 'Kardex', 'Bitácora'], prodId);
+      S.emit();
+    },
+
+    /* ---------- M12 · Compras ---------- */
+    crearRequisicion(depto, items) {
+      if (!items.length || items.some(i => !(+i.qty > 0))) S.err('Indique producto y cantidad');
+      const r = { id: 'REQ-' + pad(++S.s.seq.req, 4), fecha: hoy(), depto, items: items.map(i => ({ prod: i.prod, qty: +i.qty })), estado: 'Por aprobar', oc: null };
+      S.s.requisiciones.unshift(r);
+      S.audit('Compras', 'Requisición creada por ' + depto, r.id);
+      S.tx('Requisición ' + r.id + ' creada', ['Compras', 'Notificaciones', 'Bitácora'], r.id);
+      S.notificar('Requisición por aprobar', r.id + ' de ' + depto + ' espera aprobación de Compras.', 'clipboard-list', 'compras');
+      S.emit(); return r;
+    },
+    aprobarRequisicion(id) {
+      const r = S.s.requisiciones.find(x => x.id === id);
+      if (!r || r.estado !== 'Por aprobar') S.err('La requisición no está por aprobar');
+      const p0 = S.prod(r.items[0].prod);
+      const almDest = { Pabellón: 'PAB', Farmacia: 'FAR', Cocina: 'COC' }[r.depto] || 'CEN';
+      const oc = { id: 'OC-' + pad(++S.s.seq.oc, 4), fecha: hoy(), prov: p0.prov, req: r.id, alm: almDest,
+        items: r.items.map(i => ({ prod: i.prod, qty: i.qty, costo: +(S.prod(i.prod).precio * 0.68).toFixed(2) })), estado: 'Enviada' };
+      S.s.ordenes.unshift(oc); r.estado = 'Convertida'; r.oc = oc.id;
+      S.audit('Compras', 'Requisición aprobada y convertida en ' + oc.id, r.id);
+      S.tx('Orden ' + oc.id + ' enviada a ' + S.prov(oc.prov).nombre, ['Compras', 'Proveedores', 'Notificaciones', 'Bitácora'], oc.id);
+      S.notificar('Orden ' + oc.id + ' enviada', 'Se envió por correo a ' + S.prov(oc.prov).nombre + '.', 'send', 'compras');
+      S.emit(); return oc;
+    },
+    rechazarRequisicion(id, motivo) {
+      const r = S.s.requisiciones.find(x => x.id === id);
+      if (!motivo) S.err('Indique el motivo');
+      r.estado = 'Rechazada'; r.motivo = motivo;
+      S.audit('Compras', 'Requisición rechazada: ' + motivo, id);
+      S.tx('Requisición ' + id + ' rechazada', ['Compras', 'Notificaciones', 'Bitácora'], id);
+      S.emit();
+    },
+    cancelarOC(id) {
+      const oc = S.s.ordenes.find(x => x.id === id);
+      if (oc.estado !== 'Enviada') S.err('Solo se cancelan órdenes no recibidas');
+      oc.estado = 'Cancelada';
+      S.audit('Compras', 'Orden cancelada', id);
+      S.tx('Orden ' + id + ' cancelada', ['Compras', 'Proveedores', 'Bitácora'], id);
+      S.emit();
+    },
+    recibirOC(id) {
+      const oc = S.s.ordenes.find(x => x.id === id);
+      if (!oc || oc.estado !== 'Enviada') S.err('La orden no está pendiente de recepción');
+      const vence = new Date(); vence.setDate(vence.getDate() + 365);
+      oc.items.forEach(i => {
+        const p = S.prod(i.prod); const lote = 'RC-' + (++S.s.seq.lote);
+        p.lotes.push({ lote, vence: vence.toISOString().slice(0, 10), alm: oc.alm, qty: i.qty });
+        S._kardex('Entrada', i.prod, lote, i.qty, oc.alm, oc.id);
+      });
+      oc.estado = 'Recibida';
+      S.audit('Compras', 'Recepción conforme de ' + oc.id + ' en ' + S.alm(oc.alm).nombre, oc.id);
+      S.tx('Orden ' + oc.id + ' recibida', ['Compras', 'Inventario', 'Kardex', 'Cuentas por pagar', 'Bitácora'], oc.id);
+      S.emit();
+    },
+
+    /* ---------- M05 · Citas ---------- */
+    _libre(medId, hora, exceptId) {
+      if (S.s.citas.some(c => c.id !== exceptId && c.med === medId && c.hora === hora && !['Cancelada', 'Inasistencia'].includes(c.estado))) S.err('Ese horario ya está ocupado');
+    },
+    agendarCita(pacId, medId, hora, motivo) {
+      if (!pacId || !medId || !hora) S.err('Seleccione paciente, médico y hora');
+      S._libre(medId, hora);
+      const c = { id: 'CT-' + pad(++S.s.seq.cita, 4), hora, med: medId, pac: pacId, estado: 'Programada', motivo: motivo || 'Consulta' };
+      S.s.citas.push(c); S.s.citas.sort((a, b) => a.hora.localeCompare(b.hora));
+      S.audit('Citas', 'Cita agendada con ' + S.med(medId).nombre + ' a las ' + hora, c.id);
+      S.tx('Cita ' + c.hora + ' con ' + S.med(medId).nombre, ['Citas', 'Notificaciones (recordatorio)', 'Bitácora'], c.id);
+      S.notificar('Recordatorio programado', 'Se enviará por correo a ' + S.pac(pacId).nombre + ' 24 h antes de su cita de las ' + hora + '.', 'mail', 'citas');
+      S.emit(); return c;
+    },
+    editarCita(id, medId, hora, motivo) {
+      const c = S.s.citas.find(x => x.id === id);
+      if (!['Programada', 'En espera'].includes(c.estado)) S.err('Solo se reprograman citas no atendidas');
+      S._libre(medId, hora, id);
+      const antes = c.hora + ' ' + S.med(c.med).nombre;
+      Object.assign(c, { med: medId, hora, motivo }); S.s.citas.sort((a, b) => a.hora.localeCompare(b.hora));
+      S.audit('Citas', 'Cita reprogramada de ' + antes + ' a ' + hora + ' ' + S.med(medId).nombre, id);
+      S.tx('Cita ' + id + ' reprogramada a las ' + hora, ['Citas', 'Notificaciones', 'Bitácora'], id);
+      S.emit();
+    },
+    llegadaCita(id) {
+      const c = S.s.citas.find(x => x.id === id);
+      c.estado = 'En consulta';
+      const cta = S.abrirCuenta(c.pac, 'Consulta');
+      S.cargarServicio(cta.id, 'S01', 1, true);
+      S.audit('Citas', 'Paciente recibido en consulta', c.id);
+      S.tx('Llegada a consulta · cuenta ' + cta.id, ['Citas', 'Cuentas', 'Bitácora'], c.id);
+      S.emit(); return cta;
+    },
+    estadoCita(id, estado) {
+      const c = S.s.citas.find(x => x.id === id); c.estado = estado;
+      S.audit('Citas', 'Cita marcada como ' + estado, c.id);
+      S.tx('Cita ' + c.id + ': ' + estado, ['Citas', 'Bitácora'], c.id); S.emit();
+    },
+
+    /* ---------- M06 · Hospitalización ---------- */
+    ingresarCama(pacId, camaId, dx, dieta) {
+      const cama = S.s.camas.find(c => c.id === camaId);
+      if (!cama || cama.estado !== 'Libre') S.err('La cama no está libre');
+      if (S.s.camas.some(c => c.pac === pacId)) S.err('El paciente ya ocupa una cama');
+      const cta = S.abrirCuenta(pacId, 'Hospitalización');
+      cta.tipo = 'Hospitalización';
+      Object.assign(cama, { estado: 'Ocupada', pac: pacId, desde: hoy(), dx: dx || 'Por definir', dieta: dieta || 'Normal', cuenta: cta.id });
+      S.cargarServicio(cta.id, 'S02', 1, true);
+      S.cargarServicio(cta.id, 'S11', 1, true);
+      if (!S.s.hce[pacId]) S.s.hce[pacId] = { vitales: null, dx: [], evol: [], meds: [] };
+      S.s.hce[pacId].evol.unshift({ fecha: now(), autor: S.user(), tipo: 'Ingreso', nota: 'Ingreso a cama ' + cama.id + '. Diagnóstico de ingreso: ' + cama.dx + '.' });
+      S._comanda(cama, 'Próxima comida');
+      S.audit('Hospitalización', 'Ingreso a cama ' + cama.id, pacId);
+      S.tx('Ingreso de ' + S.pac(pacId).nombre + ' a cama ' + cama.id, ['Hospitalización', 'Cuentas', 'Historia clínica', 'Cocina', 'Bitácora'], cta.id);
+      S.emit(); return cta;
+    },
+    editarEpisodio(camaId, dx, dieta) {
+      const cama = S.s.camas.find(c => c.id === camaId);
+      const cambioDieta = cama.dieta !== dieta;
+      cama.dx = dx; cama.dieta = dieta;
+      if (cambioDieta) S.s.comandas.forEach(cm => { if (cm.cama === camaId && cm.estado === 'Pendiente') cm.dieta = dieta; });
+      S.audit('Hospitalización', 'Episodio editado (cama ' + camaId + ')', cama.pac);
+      S.tx('Cama ' + camaId + ': diagnóstico/dieta actualizados', cambioDieta ? ['Hospitalización', 'Cocina', 'Bitácora'] : ['Hospitalización', 'Bitácora'], cama.pac);
+      S.emit();
+    },
+    guardarCama(d, original) {
+      d.id = (d.id || '').trim().toUpperCase();
+      if (!d.id || !d.piso) S.err('Número y piso son obligatorios');
+      if (S.s.camas.some(c => c.id === d.id && c.id !== original)) S.err('Ya existe la cama ' + d.id);
+      if (original) {
+        const c = S.s.camas.find(x => x.id === original);
+        if (c.pac && d.estado !== c.estado) S.err('La cama está ocupada: dé de alta o traslade primero');
+        Object.assign(c, { id: d.id, piso: d.piso, estado: c.pac ? c.estado : d.estado, nota: d.nota });
+      } else S.s.camas.push({ id: d.id, piso: d.piso, estado: d.estado || 'Libre', nota: d.nota });
+      S.audit('Hospitalización', (original ? 'Cama editada ' : 'Cama creada ') + d.id, d.id);
+      S.tx('Cama ' + d.id + (original ? ' editada' : ' creada'), ['Hospitalización', 'Bitácora'], d.id);
+      S.emit();
+    },
+    trasladar(fromId, toId) {
+      const a = S.s.camas.find(c => c.id === fromId), b = S.s.camas.find(c => c.id === toId);
+      if (!b || b.estado !== 'Libre') S.err('La cama destino no está libre');
+      Object.assign(b, { estado: 'Ocupada', pac: a.pac, desde: a.desde, dx: a.dx, dieta: a.dieta, cuenta: a.cuenta });
+      ['pac', 'desde', 'dx', 'dieta', 'cuenta'].forEach(k => delete a[k]); a.estado = 'Limpieza';
+      S.s.comandas.forEach(cm => { if (cm.cama === fromId && cm.estado === 'Pendiente') cm.cama = toId; });
+      S.audit('Hospitalización', 'Traslado ' + fromId + ' → ' + toId, b.pac);
+      S.tx('Traslado cama ' + fromId + ' → ' + toId, ['Hospitalización', 'Cocina', 'Bitácora'], b.pac);
+      S.emit();
+    },
+    alta(camaId) {
+      const cama = S.s.camas.find(c => c.id === camaId);
+      const pac = cama.pac, cta = cama.cuenta;
+      ['pac', 'desde', 'dx', 'dieta'].forEach(k => delete cama[k]); cama.cuenta = null; cama.estado = 'Limpieza';
+      if (S.s.hce[pac]) S.s.hce[pac].evol.unshift({ fecha: now(), autor: S.user(), tipo: 'Egreso', nota: 'Alta médica desde cama ' + camaId + '. Cuenta ' + (cta || '') + ' lista para facturar.' });
+      S.s.comandas = S.s.comandas.filter(cm => !(cm.cama === camaId && cm.estado === 'Pendiente'));
+      S.audit('Hospitalización', 'Alta médica cama ' + camaId, pac);
+      S.tx('Alta de ' + S.pac(pac).nombre + ' · cuenta ' + (cta || '') + ' lista para facturar', ['Hospitalización', 'Cuentas', 'Cocina', 'Bitácora'], cta);
+      S.emit();
+    },
+    estadoCama(camaId, estado) {
+      const cama = S.s.camas.find(c => c.id === camaId); cama.estado = estado;
+      S.audit('Hospitalización', 'Cama ' + camaId + ' → ' + estado, camaId); S.emit();
+    },
+
+    /* ---------- M07 · Historia clínica ---------- */
+    _hce(pacId) { return S.s.hce[pacId] || (S.s.hce[pacId] = { vitales: null, dx: [], evol: [], meds: [] }); },
+    agregarEvolucion(pacId, nota, vitales, tipo) {
+      if (!nota) S.err('Escriba la nota');
+      const h = S._hce(pacId);
+      h.evol.unshift({ fecha: now(), autor: S.user(), tipo: tipo || 'Evolución', nota });
+      if (vitales) h.vitales = Object.assign({}, h.vitales, vitales);
+      S.audit('Historia clínica', 'Nota de ' + (tipo || 'evolución').toLowerCase(), pacId);
+      S.tx('Nota en historia de ' + S.pac(pacId).nombre, ['Historia clínica', 'Bitácora'], pacId);
+      S.emit();
+    },
+    hceLista(pacId, campo, accion, valor) {
+      const h = S._hce(pacId), p = S.pac(pacId);
+      const label = { dx: 'Diagnóstico', meds: 'Medicación', alergias: 'Alergia' }[campo];
+      if (accion === 'add') {
+        if (!valor || (typeof valor === 'string' && !valor.trim())) S.err('Escriba el valor');
+        if (campo === 'alergias') { if (p.alergias.includes(valor)) S.err('Ya está registrada'); p.alergias.push(valor);
+          S.s.comandas.forEach(cm => { if (cm.pac === pacId && cm.estado === 'Pendiente') cm.alergias = p.alergias.slice(); }); }
+        else h[campo].push(valor);
+      } else {
+        if (campo === 'alergias') { p.alergias.splice(valor, 1); S.s.comandas.forEach(cm => { if (cm.pac === pacId && cm.estado === 'Pendiente') cm.alergias = p.alergias.slice(); }); }
+        else h[campo].splice(valor, 1);
+      }
+      S.audit('Historia clínica', label + (accion === 'add' ? ' agregado' : ' retirado'), pacId);
+      S.tx(label + (accion === 'add' ? ' agregado' : ' retirado') + ' · ' + p.nombre, campo === 'alergias' ? ['Historia clínica', 'Pacientes', 'Cocina', 'Bitácora'] : ['Historia clínica', 'Bitácora'], pacId);
+      S.emit();
+    },
+    ordenLab(pacId, examen) {
+      if (!pacId || !examen) S.err('Seleccione paciente y examen');
+      const cama = S.s.camas.find(c => c.pac === pacId);
+      const o = { id: 'LB-' + pad(++S.s.seq.lab, 4), fecha: now(), pac: pacId, examen, origen: cama ? 'Cama ' + cama.id : 'Consulta', estado: 'Pendiente', resultado: '' };
+      S.s.ordenesLab.unshift(o);
+      const sv = S.s.servicios.find(x => x.nombre === examen);
+      const cta = S.cuentaAbiertaDe(pacId);
+      const mods = ['Historia clínica', 'Laboratorio'];
+      if (sv && cta) { S.cargarServicio(cta.id, sv.id, 1, true); mods.push('Cuentas'); }
+      S.audit('Historia clínica', 'Orden de laboratorio: ' + examen, o.id);
+      S.tx('Orden de laboratorio ' + o.id, mods.concat('Bitácora'), o.id);
+      S.emit(); return o;
+    },
+    ordenDieta(pacId, dieta) {
+      const cama = S.s.camas.find(c => c.pac === pacId);
+      if (!cama) S.err('El paciente no está hospitalizado');
+      S.editarEpisodio(cama.id, cama.dx, dieta);
+    },
+
+    /* ---------- M15 · Laboratorio ---------- */
+    estadoLab(id, estado, resultado) {
+      const o = S.s.ordenesLab.find(x => x.id === id);
+      const correccion = o.estado === 'Validada' && estado === 'Validada';
+      o.estado = estado; if (resultado != null) o.resultado = resultado;
+      if (estado === 'Validada') {
+        S._hce(o.pac).evol.unshift({ fecha: now(), autor: 'Laboratorio', tipo: 'Resultado', nota: (correccion ? '[Corregido] ' : '') + o.examen + ': ' + o.resultado });
+        S.notificar('Resultado ' + (correccion ? 'corregido' : 'disponible'), o.examen + ' de ' + S.pac(o.pac).nombre + ' ya está en la historia clínica.', 'flask-conical', 'hce');
+      }
+      S.audit('Laboratorio', correccion ? 'Resultado corregido' : 'Orden ' + estado.toLowerCase(), id);
+      S.tx('Laboratorio ' + id + ': ' + (correccion ? 'resultado corregido' : estado), estado === 'Validada' ? ['Laboratorio', 'Historia clínica', 'Notificaciones', 'Bitácora'] : ['Laboratorio', 'Bitácora'], id);
+      S.emit();
+    },
+
+    /* ---------- M09 · Cocina ---------- */
+    despachar(id) {
+      const c = S.s.comandas.find(x => x.id === id); c.estado = 'Despachada';
+      S.audit('Cocina', 'Comanda despachada a cama ' + c.cama, id);
+      S.tx('Comanda ' + id + ' despachada a cama ' + c.cama, ['Cocina', 'Hospitalización', 'Bitácora'], id);
+      S.emit();
+    },
+    generarComandas(turno) {
+      S.s.camas.filter(c => c.pac).forEach(c => S._comanda(c, turno));
+      S.audit('Cocina', 'Comandas generadas · ' + turno, '');
+      S.tx('Comandas de ' + turno + ' generadas desde el censo', ['Cocina', 'Hospitalización', 'Bitácora'], '');
+      S.emit();
+    },
+    comandaManual(camaId, turno, nota) {
+      const cama = S.s.camas.find(c => c.id === camaId);
+      if (!cama || !cama.pac) S.err('Seleccione una cama ocupada');
+      S._comanda(cama, turno); if (nota) S.s.comandas[0].nota = nota;
+      S.audit('Cocina', 'Comanda manual · cama ' + camaId, S.s.comandas[0].id);
+      S.tx('Comanda manual para cama ' + camaId, ['Cocina', 'Bitácora'], S.s.comandas[0].id);
+      S.emit();
+    },
+    guardarMenu(dieta, d) {
+      Object.assign(S.s.menus.find(m => m.dieta === dieta), d);
+      S.audit('Cocina', 'Menú del día editado: ' + dieta, dieta);
+      S.tx('Menú ' + dieta + ' actualizado', ['Cocina', 'Bitácora'], dieta);
+      S.emit();
+    },
+
+    /* ---------- M08 · Quirófano ---------- */
+    faseCirugia(qf, fase) {
+      const c = S.s.cirugias.find(x => x.qf === qf); c.fase = fase;
+      if (fase === 'Finalizada') Object.assign(c, { pac: null, proc: null, cirujano: null, hora: null, fase: null });
+      S.audit('Quirófano', 'Quirófano ' + qf + ' → ' + fase, 'QF-0' + qf);
+      S.tx('Quirófano 0' + qf + ': ' + fase, ['Quirófano', 'Monitor de sala', 'Bitácora'], 'QF-0' + qf);
+      S.emit();
+    },
+    programarCirugia(qf, pacId, proc, cirujano, hora) {
+      const c = S.s.cirugias.find(x => x.qf === qf);
+      if (c.pac) S.err('El quirófano está ocupado');
+      if (!pacId || !proc) S.err('Paciente y procedimiento son obligatorios');
+      Object.assign(c, { pac: pacId, proc, cirujano, hora, fase: 'Preoperatorio' });
+      const cta = S.abrirCuenta(pacId, 'Cirugía');
+      S.cargarServicio(cta.id, 'S09', 1, true);
+      S.audit('Quirófano', 'Cirugía programada: ' + proc, 'QF-0' + qf);
+      S.tx('Cirugía programada en QF-0' + qf, ['Quirófano', 'Cuentas', 'Monitor de sala', 'Bitácora'], 'QF-0' + qf);
+      S.emit();
+    },
+    editarCirugia(qf, proc, cirujano, hora) {
+      if (!proc) S.err('Indique el procedimiento');
+      Object.assign(S.s.cirugias.find(x => x.qf === qf), { proc, cirujano, hora });
+      S.audit('Quirófano', 'Cirugía editada', 'QF-0' + qf);
+      S.tx('Cirugía QF-0' + qf + ' editada', ['Quirófano', 'Monitor de sala', 'Bitácora'], 'QF-0' + qf);
+      S.emit();
+    },
+    cancelarCirugia(qf, motivo) {
+      if (!motivo) S.err('Indique el motivo');
+      const c = S.s.cirugias.find(x => x.qf === qf);
+      S.audit('Quirófano', 'Cirugía cancelada (' + c.proc + '): ' + motivo, 'QF-0' + qf);
+      Object.assign(c, { pac: null, proc: null, cirujano: null, hora: null, fase: null });
+      S.tx('Cirugía QF-0' + qf + ' cancelada', ['Quirófano', 'Monitor de sala', 'Bitácora'], 'QF-0' + qf);
+      S.emit();
+    },
+
+    /* ---------- M10 · Lencería ---------- */
+    moverLenceria(tipo, artId, qty, piso) {
+      const a = S.s.lenceria.find(x => x.id === artId); qty = +qty;
+      if (!(qty > 0)) S.err('Cantidad inválida');
+      const flujo = { 'Entrega a piso': ['limpio', 'uso', 'limpias'], 'Envío a lavandería': ['uso', 'lavanderia', 'en uso'],
+        'Recepción de lavandería': ['lavanderia', 'limpio', 'en lavandería'], 'Merma': ['lavanderia', null, 'en lavandería'] }[tipo];
+      if (a[flujo[0]] < qty) S.err('No hay suficientes piezas ' + flujo[2] + ' (' + a[flujo[0]] + ')');
+      a[flujo[0]] -= qty; if (flujo[1]) a[flujo[1]] += qty;
+      S.s.movLenceria.unshift({ fecha: now(), tipo, art: artId, qty, piso: tipo === 'Entrega a piso' ? piso : '—', user: S.user() });
+      S.audit('Lencería', tipo + ': ' + a.nombre + ' × ' + qty, artId);
+      S.tx(tipo + ' · ' + qty + ' × ' + a.nombre, ['Lencería', 'Bitácora'], artId);
+      if (a.limpio < a.min) S.notificar('Lencería bajo mínimo: ' + a.nombre, 'Quedan ' + a.limpio + ' limpias (mínimo ' + a.min + ').', 'shirt', 'lenceria');
+      S.emit();
+    },
+
+    /* ---------- M11 · Mantenimiento ---------- */
+    crearOT(d) {
+      if (!d.activo || !d.desc) S.err('Activo y descripción son obligatorios');
+      const ot = { id: 'OT-' + pad(++S.s.seq.ot, 4), fecha: now(), activo: d.activo, tipo: d.tipo, prioridad: d.prioridad, desc: d.desc, tecnico: '', estado: 'Reportada', costo: 0, solucion: '' };
+      S.s.ordenesTrabajo.unshift(ot);
+      const eq = S.s.activos.find(a => a.id === d.activo);
+      S.audit('Mantenimiento', 'Falla reportada: ' + eq.nombre, ot.id);
+      S.tx('Orden de trabajo ' + ot.id + ' · ' + eq.nombre, ['Mantenimiento', 'Notificaciones', 'Bitácora'], ot.id);
+      S.notificar('Nueva orden de trabajo', ot.id + ' · ' + eq.nombre + ' (' + eq.area + '): ' + d.desc, 'wrench', 'mantenimiento');
+      S.emit(); return ot;
+    },
+    avanzarOT(id, tecnico) {
+      const ot = S.s.ordenesTrabajo.find(x => x.id === id);
+      if (ot.estado === 'Reportada') { if (!tecnico) S.err('Asigne un técnico'); ot.tecnico = tecnico; ot.estado = 'Asignada'; }
+      else if (ot.estado === 'Asignada') ot.estado = 'En proceso';
+      S.audit('Mantenimiento', 'OT → ' + ot.estado + (tecnico ? ' (' + tecnico + ')' : ''), id);
+      S.tx(id + ': ' + ot.estado, ['Mantenimiento', 'Bitácora'], id);
+      S.emit();
+    },
+    cerrarOT(id, costo, solucion) {
+      const ot = S.s.ordenesTrabajo.find(x => x.id === id);
+      if (!solucion) S.err('Describa la solución');
+      ot.estado = 'Cerrada'; ot.costo = +costo || 0; ot.solucion = solucion;
+      const eq = S.s.activos.find(a => a.id === ot.activo); eq.costo = (eq.costo || 0) + ot.costo;
+      if (ot.tipo === 'Preventivo') { const n = new Date(); n.setDate(n.getDate() + 90); eq.prox = n.toISOString().slice(0, 10); }
+      S.audit('Mantenimiento', 'OT cerrada · costo $' + ot.costo, id);
+      S.tx(id + ' cerrada · ' + eq.nombre, ['Mantenimiento', 'Reportes', 'Bitácora'], id);
+      S.emit();
+    },
+
+    /* ---------- M16 · Configuración ---------- */
+    setParams(d) {
+      const P = S.s.params;
+      ['tasaBCV', 'iva', 'igtf'].forEach(k => { if (d[k] != null && !(+d[k] >= 0)) S.err('Valor inválido en ' + k); });
+      if (+d.nextFactura < P.nextFactura && d.nextFactura != null) S.err('El correlativo de factura no puede retroceder');
+      const cambios = Object.keys(d).filter(k => P[k] !== d[k]);
+      Object.assign(P, d);
+      S.audit('Configuración', 'Parámetros actualizados: ' + (cambios.join(', ') || 'sin cambios'), 'PARAM');
+      S.tx('Parámetros del sistema actualizados', ['Configuración', 'Facturación', 'Bitácora'], 'PARAM');
+      S.emit();
+    },
+    setTasa(v) { v = +v; if (!(v > 0)) S.err('Tasa inválida'); S.setParams({ tasaBCV: v }); }
+  };
+
+  Z.store = S;
+})();

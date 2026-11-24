@@ -1,0 +1,57 @@
+/* Reportes y BI (M14). Gráficos calculados del estado en memoria; la exportación se simula. */
+(function () {
+  const S = Z.store, U = Z.ui, F = Z.fmt, h = Z.h;
+
+  let fv = '';
+  Z.views.reportes = {
+    title: 'Reportes',
+    desc: 'Indicadores operativos y gerenciales con exportación a PDF y Excel',
+    render(root) {
+      const s = S.s, k = Z.kpis();
+      const dias = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return i === 6 ? 'Hoy (en curso)' : d.toLocaleDateString('es-VE', { weekday: 'short', day: 'numeric' }); });
+      const serie = s.historico.concat([k.usd]), total7 = serie.reduce((a, b) => a + b, 0);
+      const medios = {}; s.facturas.filter(f => f.estado === 'Pagada').forEach(f => f.pagos.forEach(p => { medios[p.medio] = (medios[p.medio] || 0) + p.usd; }));
+      const consumo = {}; s.kardex.filter(x => x.tipo === 'Salida' && /^C-/.test(x.ref)).forEach(x => { consumo[x.prod] = (consumo[x.prod] || 0) + x.qty; });
+      const top = Object.entries(consumo).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      const porEsp = {}; s.citas.forEach(c => { const e = S.med(c.med).esp; porEsp[e] = (porEsp[e] || 0) + 1; });
+      const ventas = s.facturas.filter(f => !fv || f.estado === fv);
+      const exp = `<div class="flex gap-1.5"><button class="btn-ghost btn-sm" data-act="pdf">${U.icon('file-text')} PDF</button><button class="btn-ghost btn-sm" data-act="xls">${U.icon('file-spreadsheet')} Excel</button></div>`;
+
+      root.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          ${U.kpi('Ingresos 7 días', F.usd(total7), 'trending-up', 'emerald', 'Promedio ' + F.usd(total7 / 7) + ' por día')}
+          ${U.kpi('Ticket promedio', F.usd(k.facturas ? k.usd / k.facturas : 0), 'receipt', 'blue', 'Facturas de hoy')}
+          ${U.kpi('Ocupación', k.pctOcup + '%', 'bed-double', 'indigo', 'Estancia media 3,2 días')}
+          ${U.kpi('Inasistencia', Math.round(s.citas.filter(c => c.estado === 'Inasistencia').length / s.citas.length * 100) + '%', 'user-x', 'amber', 'Meta: menos de 10 %')}
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          ${U.card('Ingresos diarios (USD)', '<div class="h-64"><canvas id="r1"></canvas></div>', { icon: 'trending-up', right: exp })}
+          ${U.card('Cobros por medio de pago', '<div class="h-64"><canvas id="r2"></canvas></div>', { icon: 'pie-chart', right: exp })}
+          ${U.card('Insumos más consumidos por pacientes', '<div class="h-64"><canvas id="r3"></canvas></div>', { icon: 'package', right: exp })}
+          ${U.card('Citas por especialidad', '<div class="h-64"><canvas id="r4"></canvas></div>', { icon: 'stethoscope', right: exp })}
+        </div>
+        ${U.card('Detalle de ventas', `<div class="p-4 border-b border-slate-100 flex flex-wrap gap-2">${['', 'Pagada', 'Por cobrar', 'Anulada'].map(e => `<button class="${fv === e ? 'btn-primary' : 'btn-ghost'} btn-sm" data-act="fv" data-id="${e}">${e || 'Todas'}</button>`).join('')}</div>` +
+          U.table(['Factura', 'Fecha', 'Paciente', 'Pagador', 'Estado', { t: 'Total USD', cls: 'num' }, { t: 'Total Bs', cls: 'num' }],
+            ventas.map(f => `<tr><td class="mono">${f.id}</td><td class="whitespace-nowrap">${F.fechaHora(f.fecha)}</td><td class="font-semibold">${h(S.pac(f.pac) ? S.pac(f.pac).nombre : '—')}</td><td class="text-xs">${h(f.pagador || 'Paciente')}</td><td>${U.badge(f.estado)}</td><td class="num">${F.usd(f.total)}</td><td class="num text-slate-500">${F.bs(f.total * f.tasa)}</td></tr>`)
+              .concat(ventas.length ? [`<tr class="bg-slate-50"><td colspan="5" class="font-black">Total (${ventas.length})</td><td class="num font-black">${F.usd(ventas.reduce((a, f) => a + f.total, 0))}</td><td class="num font-bold">${F.bs(ventas.reduce((a, f) => a + f.total * f.tasa, 0))}</td></tr>`] : []), 'Sin facturas con ese estado'),
+          { icon: 'receipt', flush: true, right: exp })}
+        ${U.card('Reportes programados', U.table(['Reporte', 'Frecuencia', 'Destinatarios', 'Formato'], [
+          ['Cierre de caja diario', 'Diario 6:00 p. m.', 'Administración', 'PDF'], ['Censo hospitalario', 'Diario 7:00 a. m.', 'Dirección médica', 'PDF'],
+          ['Inventario bajo mínimo', 'Lunes 8:00 a. m.', 'Compras, Farmacia', 'Excel'], ['Indicadores gerenciales', 'Mensual', 'Junta directiva', 'PDF']]
+          .map(r => `<tr><td class="font-semibold">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${U.badge(r[3], 'slate')}</td></tr>`)), { icon: 'calendar-clock', flush: true })}`;
+
+      const pal = ['#2563eb', '#10b981', '#f59e0b', '#6366f1', '#ef4444', '#06b6d4'];
+      const base = { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#f1f5f9' } }, x: { grid: { display: false } } } };
+      U.chart('r1', { type: 'line', data: { labels: dias, datasets: [{ data: serie, borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,.08)', fill: true, tension: .35, pointRadius: 4 }] }, options: base });
+      U.chart('r2', { type: 'doughnut', data: { labels: Object.keys(medios), datasets: [{ data: Object.values(medios), backgroundColor: pal, borderWidth: 0 }] }, options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'right', labels: { boxWidth: 10 } } } } });
+      U.chart('r3', { type: 'bar', data: { labels: top.map(([p]) => S.prod(p).nombre.split(' · ')[0]), datasets: [{ data: top.map(([, q]) => q), backgroundColor: '#6366f1', borderRadius: 6 }] }, options: Object.assign({}, base, { indexAxis: 'y' }) });
+      U.chart('r4', { type: 'bar', data: { labels: Object.keys(porEsp), datasets: [{ data: Object.values(porEsp), backgroundColor: '#10b981', borderRadius: 6 }] }, options: base });
+
+      root.onclick = (e) => {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        if (b.dataset.act === 'fv') { fv = b.dataset.id; return Z.app.refresh(); }
+        U.soon(b.dataset.act === 'pdf' ? 'este reporte se descarga en PDF' : 'este reporte se descarga en Excel');
+      };
+    }
+  };
+})();
