@@ -11,7 +11,7 @@
       body: `<div class="space-y-4">
         ${U.field('Paciente', `<select id="in-p" class="input">${S.s.pacientes.filter(p => !ocupados.has(p.id)).map(p => `<option value="${p.id}" ${p.id === pacId ? 'selected' : ''}>${h(p.nombre)} · ${h(p.cedula)}</option>`).join('')}</select>`)}
         <div class="grid grid-cols-2 gap-4">
-          ${U.field('Cama', `<select id="in-c" class="input">${libres.map(c => `<option value="${c.id}" ${c.id === camaId ? 'selected' : ''}>${c.id} · ${h(c.piso)}</option>`).join('')}</select>`)}
+          ${U.field('Cama', `<select id="in-c" class="input">${libres.map(c => `<option value="${h(c.id)}" ${c.id === camaId ? 'selected' : ''}>${h(c.id)} · ${h(c.piso)}</option>`).join('')}</select>`)}
           ${U.field('Dieta inicial', `<select id="in-d" class="input">${U.options(DIETAS)}</select>`)}
         </div>
         ${U.field('Diagnóstico de ingreso (CIE-10)', `<select id="in-x" class="input">${U.options(['R10.4 Dolor abdominal', 'J18.9 Neumonía', 'A09 Gastroenteritis', 'I10 Crisis hipertensiva', 'S72.0 Fractura de cadera'])}</select>`)}
@@ -34,7 +34,7 @@
         <div class="flex flex-wrap gap-1.5">${p.alergias.map(a => U.badge('Alergia: ' + a, 'red')).join('')}${U.badge('Dieta ' + cama.dieta, 'cyan')}${U.badge(cama.estado)}</div>
         <div class="grid grid-cols-2 gap-3"><div><span class="field-label">Diagnóstico</span>${h(cama.dx)}</div><div><span class="field-label">Ingreso</span>${F.fecha(cama.desde)} · ${-F.dias(cama.desde)} días</div>
         <div><span class="field-label">Cuenta</span>${cta ? cta.id + ' · ' + F.usd(S.totales(cta.items).total) : '—'}</div>
-        <div><span class="field-label">Trasladar a</span><select id="tr-to" class="input">${libres.map(c => `<option>${c.id}</option>`).join('')}</select></div></div>
+        <div><span class="field-label">Trasladar a</span><select id="tr-to" class="input">${libres.map(c => `<option>${h(c.id)}</option>`).join('')}</select></div></div>
       </div>`,
       actions: [
         { label: 'Editar dx y dieta', icon: 'pencil', onClick: () => setTimeout(() => U.editar({ title: 'Episodio · cama ' + cama.id, okMsg: 'Episodio actualizado',
@@ -55,7 +55,7 @@
                { k: 'estado', label: 'Estado', type: 'select', options: c && c.pac ? [c.estado] : ['Libre', 'Limpieza', 'Bloqueada'] },
                { k: 'nota', label: 'Nota', ph: 'Ej.: monitor en reparación' }],
       data: c || { piso: pisos[0], estado: 'Libre' },
-      extra: c && !c.pac ? [{ label: 'Eliminar', icon: 'trash-2', onClick: () => setTimeout(() => U.confirm('Eliminar cama', 'Se elimina la cama ' + c.id + ' del mapa.', () => U.run(() => S.eliminar('camas', c.id, { mod: 'Hospitalización', label: (x) => 'Cama ' + x.id }), 'Cama eliminada'), 'Eliminar'), 30) }] : [],
+      extra: c && !c.pac ? [{ label: 'Eliminar', icon: 'trash-2', onClick: () => setTimeout(() => U.confirm('Eliminar cama', 'Se elimina la cama ' + h(c.id) + ' del mapa.', () => U.run(() => S.eliminar('camas', c.id, { mod: 'Hospitalización', label: (x) => 'Cama ' + x.id }), 'Cama eliminada'), 'Eliminar'), 30) }] : [],
       onSave: (v) => S.guardarCama(v, c && c.id) });
   }
 
@@ -82,10 +82,10 @@
           ${U.kpi('Aislamiento / bloqueadas', cnt('Aislamiento') + ' / ' + cnt('Bloqueada'), 'shield-alert', 'red')}
         </div>
         <div class="flex flex-wrap justify-end gap-2"><button class="btn-ghost btn-sm" data-act="nueva">${U.icon('plus')} Nueva cama</button><button class="btn-primary btn-sm" data-act="ingreso">${U.icon('log-in')} Ingreso hospitalario</button></div>
-        ${pisos.map(piso => U.card(piso, `<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">${s.camas.filter(c => c.piso === piso).map(c => {
+        ${pisos.map(piso => U.card(h(piso), `<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">${s.camas.filter(c => c.piso === piso).map(c => {
           const p = c.pac ? S.pac(c.pac) : null;
-          return `<button class="bed bed-${c.estado}" data-act="cama" data-id="${c.id}">
-            <div class="flex items-center justify-between w-full"><span class="font-black text-slate-800">${U.icon('bed-double', 'w-4 h-4 inline -mt-0.5 mr-1 text-slate-400')}${c.id}</span>${U.badge(c.estado)}</div>
+          return `<button class="bed bed-${c.estado}" data-act="cama" data-id="${h(c.id)}">
+            <div class="flex items-center justify-between w-full"><span class="font-black text-slate-800">${U.icon('bed-double', 'w-4 h-4 inline -mt-0.5 mr-1 text-slate-400')}${h(c.id)}</span>${U.badge(c.estado)}</div>
             ${p ? `<p class="text-sm font-bold text-slate-800 leading-tight">${h(p.nombre)}</p><p class="text-[11px] text-slate-500 leading-tight">${h(c.dx)}</p>
               <div class="mt-auto flex flex-wrap gap-1">${p.alergias.length ? U.badge('Alergia', 'red') : ''}${U.badge(c.dieta, 'cyan')}</div>`
             : c.estado === 'Libre' ? `<p class="mt-auto text-xs font-bold text-emerald-700">${U.icon('plus', 'w-3.5 h-3.5 inline')} Ingresar paciente</p>`

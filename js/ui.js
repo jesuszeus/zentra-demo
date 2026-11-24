@@ -136,7 +136,7 @@
       wrap.innerHTML = `<div class="absolute inset-0 bg-slate-950/50 backdrop-blur-[2px]" data-close></div>
         <div class="modal-panel relative bg-white w-full ${o.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col">
           <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-            <h3 class="font-black text-slate-900 flex items-center gap-2">${o.icon ? U.icon(o.icon, 'w-5 h-5 text-blue-600') : ''}${o.title}</h3>
+            <h3 class="font-black text-slate-900 flex items-center gap-2">${o.icon ? U.icon(o.icon, 'w-5 h-5 text-blue-600') : ''}${esc(o.title)}</h3>
             <button class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400" data-close aria-label="Cerrar">${U.icon('x', 'w-5 h-5')}</button>
           </div>
           <div class="px-6 py-5 overflow-y-auto" data-body>${o.body}</div>
