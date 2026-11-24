@@ -36,7 +36,7 @@
     act(b, id) {
       const s = S.s;
       const a = {
-        kfs: () => { const el = document.getElementById('kds'); if (el && el.requestFullscreen) el.requestFullscreen(); },
+        kfs: () => { const el = document.getElementById('kds'); if (el && el.requestFullscreen) el.requestFullscreen().catch(() => U.toast('El navegador no permitió la pantalla completa', 'info')); },
         kdesp: () => { S.despachar(id); U.toast('Comanda lista · insumos descargados del almacén de cocina'); },
         pdesp: () => U.run(() => S.despacharPersonal(id), 'Raciones despachadas · insumos descargados'),
         pnew: () => U.editar({ title: 'Comida del personal', icon: 'users', saveLabel: 'Crear solicitud', okMsg: 'Solicitud creada',

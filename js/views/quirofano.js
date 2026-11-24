@@ -120,7 +120,7 @@
           <div class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-[11px] text-slate-400 flex gap-2">${U.icon('shield-check', 'w-4 h-4 shrink-0')}
             Zentra · Monitor de sala. Solo se muestran iniciales para proteger la confidencialidad de los datos de salud del paciente. Queda prohibida su reproducción o divulgación.</div>
         </div>`;
-      root.onclick = (e) => { const b = e.target.closest('[data-act="fs"]'); if (b) { const el = document.getElementById('tv'); if (el.requestFullscreen) el.requestFullscreen(); } };
+      root.onclick = (e) => { const b = e.target.closest('[data-act="fs"]'); if (b) { const el = document.getElementById('tv'); if (el.requestFullscreen) el.requestFullscreen().catch(() => U.toast('El navegador no permitió la pantalla completa', 'info')); } };
     }
   };
 })();
