@@ -25,7 +25,7 @@
   }
   function medico(m) {
     U.editar({ title: m ? 'Editar médico' : 'Nuevo médico', icon: 'user-round', okMsg: m ? 'Médico actualizado' : 'Médico creado · ya aparece en la agenda',
-      fields: [{ k: 'nombre', label: 'Nombre', req: true, span: true, ph: 'Dr. / Dra. …' }, { k: 'esp', label: 'Especialidad', req: true }, { k: 'cons', label: 'Consultorio', req: true, ph: 'C-106' }],
+      fields: [{ k: 'nombre', label: 'Nombre', req: true, span: true, ph: 'Dr. / Dra. …' }, { k: 'esp', label: 'Especialidad', req: true }, { k: 'cons', label: 'Consultorio', req: true, ph: 'C-106' }, { k: 'cupo', label: 'Cupo diario de citas', type: 'number', min: 1, def: 16 }],
       data: m || {},
       extra: m ? [{ label: 'Eliminar', icon: 'trash-2', onClick: () => setTimeout(() => U.confirm('Eliminar médico', 'Se elimina ' + h(m.nombre) + ' de la agenda.', () =>
         U.run(() => S.eliminar('medicos', m.id, { mod: 'Configuración', label: (x) => x.nombre, enUso: (x) => S.s.citas.some(c => c.med === x.id && !['Cancelada'].includes(c.estado)), motivo: 'No se puede eliminar: tiene citas en la agenda' }), 'Médico eliminado'), 'Eliminar'), 30) }] : [],

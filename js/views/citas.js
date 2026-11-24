@@ -76,7 +76,7 @@
           ${U.kpi('Inasistencias', cnt('Inasistencia'), 'user-x', 'red')}
         </div>
         ${U.card('Agenda de hoy · ' + F.hoyLargo(), `<div class="table-wrap"><table class="ztable min-w-[860px]">
-          <thead><tr><th class="w-20">Hora</th>${s.medicos.map(m => `<th><span class="block text-slate-700 normal-case tracking-normal text-xs font-black">${h(m.nombre)}</span><span class="normal-case tracking-normal font-semibold text-slate-400">${h(m.esp)} · ${h(m.cons)}</span></th>`).join('')}</tr></thead>
+          <thead><tr><th class="w-20">Hora</th>${s.medicos.map(m => `<th><span class="block text-slate-700 normal-case tracking-normal text-xs font-black">${h(m.nombre)}</span><span class="normal-case tracking-normal font-semibold text-slate-400">${h(m.esp)} · ${h(m.cons)} · ${s.citas.filter(x => x.med === m.id && !['Cancelada', 'Inasistencia'].includes(x.estado)).length}/${m.cupo || 16} cupos</span></th>`).join('')}</tr></thead>
           <tbody>${HORAS.map(hr => `<tr><td class="mono font-bold">${hr}</td>${s.medicos.map(m => {
             const c = s.citas.find(x => x.med === m.id && x.hora === hr && !['Cancelada', 'Inasistencia'].includes(x.estado)) || s.citas.find(x => x.med === m.id && x.hora === hr && x.estado === 'Inasistencia');
             return `<td class="!p-1.5">${c ? `<button data-act="cita" data-id="${c.id}" class="w-full text-left border rounded-lg px-2 py-1.5 text-xs ${COLOR[c.estado]}"><b class="block truncate">${h(S.pac(c.pac).nombre)}</b><span class="opacity-80">${h(c.estado)}</span></button>`

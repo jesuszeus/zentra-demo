@@ -14,10 +14,21 @@
     reset() {
       S.s = Z.seedFactory();
       S.s.camas.filter(c => c.pac).forEach(c => S._comanda(c, 'Almuerzo', true));
+      S._acc = {}; S._alertasVenc();
       S.emit();
     },
     on(fn) { listeners.push(fn); },
     emit() { listeners.forEach(fn => fn()); },
+
+    _alertasVenc() {
+      const n = S.s.productos.flatMap(p => p.lotes.filter(l => Z.fmt.dias(l.vence) <= 60).map(l => p.nombre.split(' · ')[0] + ' (lote ' + l.lote + ', ' + S.alm(l.alm).nombre + ', ' + Z.fmt.dias(l.vence) + ' d)'));
+      if (n.length) S.notificar('Lotes por vencer (' + n.length + ')', n.slice(0, 3).join('; ') + (n.length > 3 ? '…' : ''), 'calendar-clock', 'inventario');
+    },
+    auditarAcceso(pacId) {
+      const k = (S.session && S.session.user) + ':' + pacId; S._acc = S._acc || {};
+      if (S._acc[k]) return; S._acc[k] = 1;
+      S.audit('Historia clínica', 'Acceso a la historia clínica de ' + S.pac(pacId).nombre, pacId);
+    },
 
     /* ---------- sesión ---------- */
     credenciales(user, pass) {
@@ -413,12 +424,14 @@
       S.notificar('Factura ' + f.id + ' enviada', 'La factura en PDF se envió por correo a ' + S.pac(f.pac).nombre + '.', 'mail', 'facturacion');
       S.emit();
     },
-    cerrarCaja() {
+    cerrarCaja(contado) {
       const pagadas = S.s.facturas.filter(f => f.estado === 'Pagada' && f.fecha.slice(0, 10) === hoy());
       const porMedio = {};
       pagadas.forEach(f => f.pagos.filter(p => !/^(Pago de aseguradora|Retención|Anticipo)/.test(p.medio)).forEach(p => { porMedio[p.medio] = (porMedio[p.medio] || 0) + p.usd; }));
       const igtf = pagadas.reduce((a, f) => a + (f.igtf || 0), 0);
-      const cierre = { fecha: now(), facturas: pagadas.length, porMedio, igtf, total: pagadas.reduce((a, f) => a + f.total, 0), user: S.user() };
+      const esperado = porMedio['Efectivo USD'] || 0, cont = contado == null ? esperado : +contado;
+      if (!(cont >= 0)) S.err('Efectivo contado inválido');
+      const cierre = { esperado, contado: cont, dif: +(cont - esperado).toFixed(2), fecha: now(), facturas: pagadas.length, porMedio, igtf, total: pagadas.reduce((a, f) => a + f.total, 0), user: S.user() };
       S.s.cierres.unshift(cierre); S.s.params.cajaAbierta = false;
       S.audit('Facturación', 'Cierre de caja · ' + pagadas.length + ' facturas', 'CAJA-01');
       S.tx('Cierre de caja (' + pagadas.length + ' facturas)', ['Caja', 'Reportes', 'Bitácora'], 'CAJA-01');
@@ -662,6 +675,8 @@
     agendarCita(pacId, medId, hora, motivo) {
       if (!pacId || !medId || !hora) S.err('Seleccione paciente, médico y hora');
       S._libre(medId, hora);
+      const cupo = S.med(medId).cupo || 16, usadas = S.s.citas.filter(x => x.med === medId && !['Cancelada', 'Inasistencia'].includes(x.estado)).length;
+      if (usadas >= cupo) S.err('El médico completó su cupo diario (' + cupo + ' citas). Use la lista de espera.');
       const c = { id: 'CT-' + pad(++S.s.seq.cita, 4), hora, med: medId, pac: pacId, estado: 'Programada', motivo: motivo || 'Consulta' };
       S.s.citas.push(c); S.s.citas.sort((a, b) => a.hora.localeCompare(b.hora));
       S.audit('Citas', 'Cita agendada con ' + S.med(medId).nombre + ' a las ' + hora, c.id);
@@ -753,6 +768,17 @@
       S.audit('Hospitalización', 'Alta médica cama ' + camaId, pac);
       S.tx('Alta de ' + S.pac(pac).nombre + ' · cuenta ' + (cta || '') + ' lista para facturar', ['Hospitalización', 'Cuentas', 'Cocina', 'Bitácora'], cta);
       S.emit();
+    },
+    aislamiento(camaId) {
+      const c = S.s.camas.find(x => x.id === camaId); if (!c.pac) S.err('La cama no tiene paciente');
+      c.estado = c.estado === 'Aislamiento' ? 'Ocupada' : 'Aislamiento';
+      S.audit('Hospitalización', (c.estado === 'Aislamiento' ? 'Aislamiento indicado' : 'Aislamiento retirado') + ' · cama ' + camaId, c.pac);
+      S.tx('Cama ' + camaId + ': ' + c.estado, ['Hospitalización', 'Lencería', 'Bitácora'], c.pac); S.emit();
+    },
+    consumoFase(pacId, fase, prodId, qty) {
+      const c = S.cuentaAbiertaDe(pacId); if (!c) S.err('El paciente no tiene cuenta abierta');
+      S.cargarInsumo(c.id, prodId, qty, 'PAB'); c.items[c.items.length - 1].fase = fase;
+      S.audit('Quirófano', 'Insumo en fase ' + fase + ': ' + S.prod(prodId).nombre + ' × ' + qty, c.id); S.emit();
     },
     estadoCama(camaId, estado) {
       const cama = S.s.camas.find(c => c.id === camaId); cama.estado = estado;

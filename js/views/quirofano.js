@@ -57,7 +57,11 @@
         ({
           next: () => { const c = s.cirugias.find(x => x.qf === qf); const nf = FASES[FASES.indexOf(c.fase) + 1]; S.faseCirugia(qf, nf); U.toast('QF 0' + qf + ' → ' + nf + ' · el monitor de sala ya lo muestra'); },
           fin: () => { S.faseCirugia(qf, 'Finalizada'); U.toast('Quirófano 0' + qf + ' liberado'); },
-          ins: () => { const cta = S.cuentaAbiertaDe(b.dataset.pac); if (cta) Z.acc.cargo(cta.id); else U.toast('El paciente no tiene cuenta abierta', 'err'); },
+          ins: () => { const pac = b.dataset.pac; if (!S.cuentaAbiertaDe(pac)) return U.toast('El paciente no tiene cuenta abierta', 'err');
+            const c = s.cirugias.find(x => x.pac === pac);
+            U.editar({ title: 'Consumo de insumos por fase', icon: 'package-plus', saveLabel: 'Cargar a la cuenta', okMsg: 'Insumo cargado en la fase indicada · Pabellón descontado',
+              fields: [{ k: 'fase', label: 'Fase', type: 'select', options: ['Preoperatorio', 'Intraoperatorio', 'Recuperación'], span: true, def: c.fase === 'En cirugía' ? 'Intraoperatorio' : c.fase }, { k: 'prod', label: 'Insumo', type: 'select', span: true, options: () => s.productos.filter(x => S.stock(x.id, 'PAB') > 0).map(x => ({ v: x.id, l: x.nombre + ' · Pabellón ' + S.stock(x.id, 'PAB') })) }, { k: 'qty', label: 'Cantidad', type: 'number', min: 1, req: true, def: 1 }],
+              onSave: (v) => S.consumoFase(pac, v.fase, v.prod, v.qty) }); },
           kit: () => U.editar({ title: 'Cargar kit quirúrgico · QF 0' + qf, icon: 'package-open', saveLabel: 'Cargar kit a la cuenta', okMsg: 'Kit cargado · inventario de Pabellón descontado',
             fields: [{ k: 'k', label: 'Kit', type: 'select', span: true, options: () => s.kits.map(x => ({ v: x.id, l: x.nombre + ' · ' + x.items.length + ' artículos' })) }],
             foot: `<div class="mt-4 text-xs text-slate-500 space-y-1" id="kit-det"></div>`,

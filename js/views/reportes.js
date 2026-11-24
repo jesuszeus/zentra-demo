@@ -24,6 +24,9 @@
       const top = Object.entries(consumo).sort((a, b) => b[1] - a[1]).slice(0, 6);
       const porEsp = {}; s.citas.forEach(c => { const e = S.med(c.med).esp; porEsp[e] = (porEsp[e] || 0) + 1; });
       const ventas = s.facturas.filter(f => !fv || f.estado === fv);
+      const insVend = s.cuentas.flatMap(c => c.items.filter(i => i.t === 'I'));
+      const vI = insVend.reduce((a, i) => a + i.qty * i.precio, 0), cI = insVend.reduce((a, i) => a + i.qty * Math.min.apply(null, s.preciosProv.filter(x => x.prod === i.ref).map(x => x.costo).concat([i.precio])), 0);
+      const margen = vI ? Math.round((vI - cI) / vI * 100) : 0, atendidas = s.citas.filter(c => ['Atendida', 'En consulta'].includes(c.estado)).length;
       const exp = `<div class="flex gap-1.5"><button class="btn-ghost btn-sm" data-act="pdf">${U.icon('file-text')} PDF</button><button class="btn-ghost btn-sm" data-act="xls">${U.icon('file-spreadsheet')} Excel</button></div>`;
 
       root.innerHTML = `
@@ -31,6 +34,8 @@
           ${U.kpi('Ingresos 7 días', F.usd(total7), 'trending-up', 'emerald', 'Promedio ' + F.usd(total7 / 7) + ' por día')}
           ${U.kpi('Ticket promedio', F.usd(k.facturas ? k.usd / k.facturas : 0), 'receipt', 'blue', 'Facturas de hoy')}
           ${U.kpi('Ocupación', k.pctOcup + '%', 'bed-double', 'indigo', 'Estancia media 3,2 días')}
+          ${U.kpi('Margen de insumos', margen + '%', 'percent', 'emerald', 'Precio de venta vs. mejor costo de proveedor')}
+          ${U.kpi('Productividad', (atendidas / s.medicos.length).toFixed(1), 'stethoscope', 'indigo', 'Consultas por médico hoy')}
           ${U.kpi('Inasistencia', Math.round(s.citas.filter(c => c.estado === 'Inasistencia').length / s.citas.length * 100) + '%', 'user-x', 'amber', 'Meta: menos de 10 %')}
         </div>
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -39,6 +44,9 @@
           ${U.card('Insumos más consumidos por pacientes', '<div class="h-64"><canvas id="r3"></canvas></div>', { icon: 'package', right: exp })}
           ${U.card('Citas por especialidad', '<div class="h-64"><canvas id="r4"></canvas></div>', { icon: 'stethoscope', right: exp })}
         </div>
+        ${U.card('Productividad por médico', U.table(['Médico', 'Especialidad', { t: 'Citas', cls: 'num' }, { t: 'Atendidas', cls: 'num' }, { t: 'Inasistencias', cls: 'num' }, { t: 'Cumplimiento', cls: 'num' }],
+          s.medicos.map(m => { const cs = s.citas.filter(c => c.med === m.id), at = cs.filter(c => ['Atendida', 'En consulta'].includes(c.estado)).length, ia = cs.filter(c => c.estado === 'Inasistencia').length;
+            return `<tr><td class="font-semibold">${h(m.nombre)}</td><td>${h(m.esp)}</td><td class="num">${cs.length}</td><td class="num">${at}</td><td class="num">${ia}</td><td class="num font-bold">${cs.length ? Math.round(at / cs.length * 100) + ' %' : '—'}</td></tr>`; })), { icon: 'stethoscope', flush: true })}
         ${U.card('Detalle de ventas', `<div class="p-4 border-b border-slate-100 flex flex-wrap gap-2">${['', 'Pagada', 'Por cobrar', 'Anulada'].map(e => `<button class="${fv === e ? 'btn-primary' : 'btn-ghost'} btn-sm" data-act="fv" data-id="${e}">${e || 'Todas'}</button>`).join('')}</div>` +
           U.table(['Factura', 'Fecha', 'Paciente', 'Pagador', 'Estado', { t: 'Total USD', cls: 'num' }, { t: 'Total Bs', cls: 'num' }],
             ventas.map(f => `<tr><td class="mono">${f.id}</td><td class="whitespace-nowrap">${F.fechaHora(f.fecha)}</td><td class="font-semibold">${h(S.pac(f.pac) ? S.pac(f.pac).nombre : '—')}</td><td class="text-xs">${h(f.pagador || 'Paciente')}</td><td>${U.badge(f.estado)}</td><td class="num">${F.usd(f.total)}</td><td class="num text-slate-500">${F.bs(f.total * f.tasa)}</td></tr>`)

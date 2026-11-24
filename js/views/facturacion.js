@@ -189,12 +189,16 @@
           ver: () => { Z.views.pacientes.select(id); Z.app.go('pacientes'); },
           ticket: () => Z.acc.ticket(id),
           libro: () => { tab = 'libros'; Z.app.refresh(); },
-          cerrar: () => U.confirm('Cerrar caja', 'Se genera el arqueo del día por medio de pago y se registra en la bitácora.', () => {
-            const c = S.cerrarCaja();
+          cerrar: () => U.editar({ title: 'Cuadre de caja', icon: 'calculator', saveLabel: 'Cerrar caja', saveIcon: 'lock', okMsg: false,
+            intro: `<p class="text-sm text-slate-600 mb-4">Cajero: <b>${h(S.user())}</b>. Efectivo USD esperado según el sistema: <b>${F.usd(porMedio['Efectivo USD'] || 0)}</b>.</p>`,
+            fields: [{ k: 'cont', label: 'Efectivo USD contado en caja', type: 'number', min: 0, step: '0.01', req: true, span: true, def: (porMedio['Efectivo USD'] || 0).toFixed(2) }],
+            onSave: (v) => {
+            const c = S.cerrarCaja(v.cont);
             U.modal({ title: 'Cierre de caja', icon: 'lock', body: `<div class="space-y-2 text-sm">${Object.entries(c.porMedio).map(([m, v]) => `<div class="flex justify-between"><span>${h(m)}</span><b>${F.usd(v)}</b></div>`).join('')}
-              <div class="flex justify-between border-t pt-2"><span>IGTF</span><b>${F.usd(c.igtf)}</b></div><div class="flex justify-between text-base"><span class="font-black">Total facturado</span><b>${F.usd(c.total)}</b></div>
+              <div class="flex justify-between border-t pt-2"><span>Efectivo contado vs esperado</span><b class="${c.dif ? 'text-red-600' : 'text-emerald-600'}">${F.usd(c.contado)} / ${F.usd(c.esperado)} · ${c.dif === 0 ? 'cuadra' : (c.dif > 0 ? 'sobrante ' : 'faltante ') + F.usd(Math.abs(c.dif))}</b></div>
+              <div class="flex justify-between"><span>IGTF</span><b>${F.usd(c.igtf)}</b></div><div class="flex justify-between text-base"><span class="font-black">Total facturado</span><b>${F.usd(c.total)}</b></div>
               <p class="text-xs text-slate-400">${c.facturas} facturas · ${h(c.user)} · ${F.fechaHora(c.fecha)}</p></div>`, actions: [{ label: 'Cerrar' }, { label: 'Imprimir arqueo', primary: true, icon: 'printer', onClick: () => U.soon('el arqueo se imprime y se archiva en PDF') }] });
-          }, 'Cerrar caja'),
+          } }),
           abrircaja: () => { S.abrirCaja(); U.toast('Caja abierta'); }
         })[b.dataset.act]();
       };

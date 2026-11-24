@@ -37,6 +37,7 @@
         <div><span class="field-label">Trasladar a</span><select id="tr-to" class="input">${libres.map(c => `<option>${h(c.id)}</option>`).join('')}</select></div></div>
       </div>`,
       actions: [
+        { label: cama.estado === 'Aislamiento' ? 'Quitar aislamiento' : 'Aislamiento', icon: 'shield-alert', onClick: () => { S.aislamiento(cama.id); U.toast(cama.estado === 'Aislamiento' ? 'Aislamiento indicado' : 'Aislamiento retirado'); } },
         { label: 'Editar dx y dieta', icon: 'pencil', onClick: () => setTimeout(() => U.editar({ title: 'Episodio · cama ' + cama.id, okMsg: 'Episodio actualizado',
             fields: [{ k: 'dx', label: 'Diagnóstico (CIE-10)', req: true, span: true }, { k: 'dieta', label: 'Dieta', type: 'select', options: DIETAS, span: true, help: 'El cambio de dieta llega a las comandas pendientes de cocina.' }],
             data: cama, onSave: (v) => S.editarEpisodio(cama.id, v.dx, v.dieta) }), 30) },
@@ -93,6 +94,9 @@
             : `<p class="mt-auto text-xs font-bold text-amber-700">${U.icon('spray-can', 'w-3.5 h-3.5 inline')} Marcar como lista</p>`}
           </button>`;
         }).join('')}</div>`, { icon: 'building-2' })).join('')}
+        ${U.card('Ocupación por servicio', U.table(['Servicio', { t: 'Camas', cls: 'num' }, { t: 'Ocupadas', cls: 'num' }, { t: 'Libres', cls: 'num' }, 'Ocupación'],
+          pisos.map(p => { const t = s.camas.filter(c => c.piso === p), o = t.filter(c => c.pac).length, pc = Math.round(o / t.length * 100);
+            return `<tr><td class="font-semibold">${h(p)}</td><td class="num">${t.length}</td><td class="num">${o}</td><td class="num">${t.filter(c => c.estado === 'Libre').length}</td><td><div class="flex items-center gap-2"><div class="h-2 w-32 rounded-full bg-slate-100 overflow-hidden"><div class="h-2 bg-blue-600" style="width:${pc}%"></div></div><b class="text-xs">${pc} %</b></div></td></tr>`; })), { icon: 'bar-chart-3', flush: true })}
         ${U.card('Censo diario', U.table(['Cama', 'Paciente', 'Diagnóstico', 'Días', 'Dieta', 'Cuenta', { t: 'Acumulado', cls: 'num' }],
           s.camas.filter(c => c.pac).map(c => { const cta = c.cuenta && S.cuenta(c.cuenta); return `<tr><td class="font-black">${c.id}</td><td class="font-semibold">${h(S.pac(c.pac).nombre)}</td><td class="text-xs">${h(c.dx)}</td><td>${-F.dias(c.desde)}</td><td>${U.badge(c.dieta, 'cyan')}</td><td class="mono">${c.cuenta || ''}</td><td class="num">${cta ? F.usd(S.totales(cta.items).total) : ''}</td></tr>`; })),
           { icon: 'clipboard-list', flush: true, right: `<button class="btn-ghost btn-sm" data-act="censo">${U.icon('printer')} Imprimir censo</button>` })}

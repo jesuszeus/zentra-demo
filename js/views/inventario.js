@@ -93,7 +93,7 @@
                 <button class="btn-ghost btn-sm" data-act="tr" data-id="${p.id}" title="Transferir">${U.icon('arrow-left-right')}</button>
                 <button class="btn-ghost btn-sm" data-act="kx" data-id="${p.id}" title="Kardex">${U.icon('scroll-text')}</button>
                 ${low && Z.app.can('compras') ? `<button class="btn-soft btn-sm" data-act="pedir" data-id="${p.id}">${U.icon('shopping-cart')} Pedir</button>` : ''}</td></tr>`;
-          })), { icon: 'boxes', flush: true, right: `<div class="flex gap-2"><button class="btn-ghost btn-sm" data-act="scan">${U.icon('scan-barcode')} Escanear</button><button class="btn-ghost btn-sm" data-act="aj">${U.icon('sliders-horizontal')} Ajuste</button><button class="btn-ghost btn-sm" data-act="tr">${U.icon('arrow-left-right')} Transferir</button><button class="btn-primary btn-sm" data-act="nuevo">${U.icon('plus')} Nuevo producto</button></div>` });
+          })), { icon: 'boxes', flush: true, right: `<div class="flex flex-wrap gap-2"><button class="btn-ghost btn-sm" data-act="scan">${U.icon('scan-barcode')} Escanear</button><button class="btn-ghost btn-sm" data-act="aj">${U.icon('sliders-horizontal')} Ajuste</button><button class="btn-ghost btn-sm" data-act="tr">${U.icon('arrow-left-right')} Transferir</button><button class="btn-primary btn-sm" data-act="nuevo">${U.icon('plus')} Nuevo producto</button></div>` });
       } else if (tab === 'lotes') {
         const rows = s.productos.flatMap(p => p.lotes.map(l => ({ p, l }))).filter(x => !alm || x.l.alm === alm).sort((a, b) => a.l.vence.localeCompare(b.l.vence));
         body.innerHTML = U.card('Lotes ordenados por vencimiento (FEFO)', filtros + U.table(['Producto', 'Lote', 'Almacén', { t: 'Cantidad', cls: 'num' }, 'Vence', 'Estado'],

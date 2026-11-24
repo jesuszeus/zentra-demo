@@ -55,6 +55,7 @@
         body.innerHTML = U.card('Seguros y pagadores', U.table(['Código', 'Nombre', { t: 'Pacientes', cls: 'num' }, ''],
           s.seguros.map(x => `<tr><td class="mono">${x.id}</td><td class="font-semibold">${h(x.nombre)}</td><td class="num">${s.pacientes.filter(p => p.seguro === x.nombre).length}</td><td>${U.rowActions([{ act: 'eseg', id: x.id, icon: 'pencil', label: 'Editar' }])}</td></tr>`)),
           { icon: 'shield-plus', flush: true, right: `<button class="btn-primary btn-sm" data-act="nseg">${U.icon('plus')} Nuevo seguro</button>` });
+        body.innerHTML += '<div class="h-6"></div>' + U.card('Plantillas de documentos', U.table(['Documento', 'Texto', ''], s.plantillasDoc.map(p => `<tr><td class="font-semibold whitespace-nowrap">${h(p.nombre)}</td><td class="text-xs max-w-[520px]">${h(p.cuerpo)}</td><td>${U.rowActions([{ act: 'edoc', id: p.id, icon: 'pencil', label: 'Editar' }])}</td></tr>`)), { icon: 'file-text', flush: true });
       } else {
         body.innerHTML = U.card('Personalización de la interfaz', `<div class="space-y-5 max-w-xl"><div><span class="field-label">Color de acento</span><div class="flex flex-wrap gap-3 mt-1">${Object.entries(TEMAS).map(([k, [c, n]]) => `<button class="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold ${P.acento === k ? 'border-slate-900 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-400'}" data-act="tema" data-id="${k}"><span class="w-5 h-5 rounded-full" style="background:${c}"></span>${n}</button>`).join('')}</div></div>
           <div><span class="field-label">Nombre de la institución (menú lateral)</span><div class="flex gap-2"><input id="inst-n" class="input" value="${h(P.nombreInst)}"><button class="btn-primary" data-act="inst">${U.icon('save')} Guardar</button></div></div></div>`, { icon: 'palette' });
@@ -69,6 +70,9 @@
         retry: () => U.run(() => S.reintentarCorreo(id), 'Correo reenviado'),
         vermail: () => { const m = s.colaCorreo.find(x => x.id === id); U.modal({ title: 'Mensaje ' + id, icon: 'mail', body: `<p class="text-xs text-slate-500">Para: ${h(m.dest || '—')}</p><p class="font-bold mt-1">${h(m.asunto)}</p><pre class="mt-3 text-sm whitespace-pre-wrap font-sans text-slate-700">${h(m.cuerpo)}</pre>`, actions: [{ label: 'Cerrar' }] }); },
         epl: () => plantilla(s.plantillasCorreo.find(p => p.id === id)),
+        edoc: () => { const p = s.plantillasDoc.find(x => x.id === id); U.editar({ title: 'Plantilla · ' + p.nombre, icon: 'file-text', wide: true, okMsg: 'Plantilla de documento actualizada',
+          fields: [{ k: 'nombre', label: 'Nombre', req: true, span: true }, { k: 'cuerpo', label: 'Texto (variables entre {{ }})', type: 'textarea', rows: 5, req: true, span: true }], data: p,
+          onSave: (v) => S.guardar('plantillasDoc', Object.assign({ id: p.id }, v), { mod: 'Configuración', label: (x) => 'Plantilla ' + x.nombre }) }); },
         nseg: () => seguro(null), eseg: () => seguro(s.seguros.find(x => x.id === id)),
         tema: () => { S.setParams({ acento: id }); U.toast('Color actualizado'); },
         inst: () => { const v = document.getElementById('inst-n').value.trim(); if (!v) return U.toast('Escriba el nombre', 'err'); S.setParams({ nombreInst: v }); U.toast('Nombre actualizado'); }

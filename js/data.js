@@ -79,6 +79,11 @@ window.Z = window.Z || {};
       ],
       ajustesPend: [{ id: 'AJ-0001', fecha: dt(0, 8, 40), prod: 'I10', tipo: 'Salida', qty: 20, alm: 'PAB', lote: '', vence: '', motivo: 'Rotura o daño', user: 'Lcda. Carla Rincón', estado: 'Por aprobar' }],
       conteos: [],
+      plantillasDoc: [
+        { id: 'DOC1', nombre: 'Consentimiento informado', cuerpo: 'Yo, {{paciente}}, cédula {{cedula}}, declaro haber sido informado/a sobre el procedimiento {{procedimiento}}, sus riesgos y alternativas, y autorizo su realización.' },
+        { id: 'DOC2', nombre: 'Constancia de alta médica', cuerpo: 'Se hace constar que {{paciente}}, cédula {{cedula}}, estuvo hospitalizado/a desde {{ingreso}} hasta {{egreso}} con diagnóstico {{diagnostico}}, y egresa en condiciones estables.' },
+        { id: 'DOC3', nombre: 'Comprobante de anticipo', cuerpo: 'Recibimos de {{paciente}} la cantidad de {{monto}} como anticipo a la cuenta {{cuenta}}.' }
+      ],
       acciones: { admin: ['ver', 'crear', 'editar', 'anular', 'aprobar'], medico: ['ver', 'crear', 'editar'], enfermeria: ['ver', 'crear'], caja: ['ver', 'crear', 'editar'], almacen: ['ver', 'crear', 'editar', 'aprobar'] },
       accesos: [
         { fecha: dt(0, 7, 55), user: 'caja', resultado: 'Correcto', motivo: 'Doble factor verificado' },

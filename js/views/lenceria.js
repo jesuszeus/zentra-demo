@@ -42,7 +42,7 @@
         <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
           ${U.kpi('Limpias', sum('limpio'), 'sparkles', 'emerald', L.filter(x => x.limpio < x.min).length + ' piezas bajo mínimo')}
           ${U.kpi('En uso en pisos', sum('uso'), 'bed-double', 'blue')}
-          ${U.kpi('En lavandería', sum('lavanderia'), 'washing-machine', 'amber')}
+          ${U.kpi('En lavandería', sum('lavanderia'), 'washing-machine', 'amber', 'Mermas registradas: ' + mermas)}
           ${U.kpi('Ciclos de esterilización', E.length, 'flame', 'indigo', E.filter(e => e.estado === 'En ciclo').length + ' en curso · ' + E.filter(e => e.indicador === 'No conforme').length + ' no conformes')}
         </div>
         ${U.tabs('len', [{ id: 'stock', label: 'Stock y movimientos', icon: 'shirt' }, { id: 'pisos', label: 'Stock por piso', icon: 'building-2' }, { id: 'est', label: 'Esterilización', icon: 'flame' }], tab)}

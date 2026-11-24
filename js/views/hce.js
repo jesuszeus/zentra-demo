@@ -25,6 +25,7 @@
       if (!sel || !S.pac(sel)) sel = internados[0] || lista[0];
       const p = S.pac(sel), hc = s.hce[p.id] || { vitales: null, dx: [], evol: [], meds: [] }, cama = s.camas.find(c => c.pac === p.id);
       const labs = s.ordenesLab.filter(o => o.pac === p.id);
+      S.auditarAcceso(p.id);
       const v = hc.vitales;
 
       root.innerHTML = `
