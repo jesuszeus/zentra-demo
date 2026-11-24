@@ -11,7 +11,7 @@ window.Z = window.Z || {};
     const st = {
       params: { tasaBCV: 248.35, iva: 0.16, igtf: 0.03, nextFactura: 1251, nextControl: 12451, nextNC: 31, nextND: 2, nextTal: 8, fiscal: { contingencia: false, impresora: 'Epson LX-350 (matriz de punto)', ultimaPrueba: null }, cajaAbierta: true,
         razon: "Policlínica D'Empaire (demo)", rif: 'J-00000000-0', direccion: 'Maracaibo, estado Zulia' },
-      seq: { esp: 1, aj: 1, of: 1, cot: 0, cp: 2, pac: 1013, cta: 2043, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 105, eq: 8, lin: 6 },
+      seq: { cpe: 1, est: 3, esp: 1, aj: 1, of: 1, cot: 0, cp: 2, pac: 1013, cta: 2043, req: 123, oc: 452, cita: 31, lab: 88, kdx: 500, cmd: 40, lote: 900, srv: 11, med: 5, prod: 14, prov: 4, ot: 106, eq: 8, lin: 6 },
 
       roles: {
         admin:      { label: 'Administrador',     mods: '*' },
@@ -39,6 +39,9 @@ window.Z = window.Z || {};
         { id: 'LN-06', nombre: 'Toalla de baño', limpio: 35, uso: 20, lavanderia: 10, min: 20 }
       ],
       movLenceria: [
+        { fecha: dt(0, 6, 50), tipo: 'Entrega a piso', art: 'LN-03', qty: 8, piso: 'UCI', user: 'Lcda. Carla Rincón' },
+        { fecha: dt(0, 6, 40), tipo: 'Entrega a piso', art: 'LN-05', qty: 20, piso: 'Quirófano', user: 'María Villalobos' },
+        { fecha: dt(0, 6, 35), tipo: 'Entrega a piso', art: 'LN-02', qty: 15, piso: 'Piso 3', user: 'Lcda. Carla Rincón' },
         { fecha: dt(0, 7, 15), tipo: 'Entrega a piso', art: 'LN-01', qty: 12, piso: 'Piso 2', user: 'Lcda. Carla Rincón' },
         { fecha: dt(0, 6, 30), tipo: 'Recepción de lavandería', art: 'LN-03', qty: 15, piso: '—', user: 'María Villalobos' }
       ],
@@ -54,6 +57,7 @@ window.Z = window.Z || {};
         { id: 'EQ-008', nombre: 'Refrigerador de vacunas', area: 'Farmacia', marca: 'Genérico', serial: 'RF-4410', prox: d(7), costo: 30 }
       ],
       ordenesTrabajo: [
+        { id: 'OT-0106', fecha: dt(0, 8, 30), activo: 'EQ-008', tipo: 'Preventivo', prioridad: 'Media', desc: 'Calibración del refrigerador de vacunas', tecnico: '', estado: 'Aprobada', costo: 0, solucion: '' },
         { id: 'OT-0103', fecha: dt(-1, 10, 0), activo: 'EQ-004', tipo: 'Correctivo', prioridad: 'Alta', desc: 'No enfría en la habitación 303', tecnico: 'Jesús Morales', estado: 'En proceso', costo: 0, solucion: '' },
         { id: 'OT-0104', fecha: dt(0, 7, 50), activo: 'EQ-003', tipo: 'Preventivo', prioridad: 'Media', desc: 'Mantenimiento preventivo vencido', tecnico: '', estado: 'Reportada', costo: 0, solucion: '' },
         { id: 'OT-0105', fecha: dt(-3, 9, 0), activo: 'EQ-002', tipo: 'Preventivo', prioridad: 'Media', desc: 'Calibración de vaporizadores', tecnico: 'Luis Ferrer', estado: 'Cerrada', costo: 120, solucion: 'Calibrado y certificado' }
@@ -75,6 +79,18 @@ window.Z = window.Z || {};
       ],
       ajustesPend: [{ id: 'AJ-0001', fecha: dt(0, 8, 40), prod: 'I10', tipo: 'Salida', qty: 20, alm: 'PAB', lote: '', vence: '', motivo: 'Rotura o daño', user: 'Lcda. Carla Rincón', estado: 'Por aprobar' }],
       conteos: [],
+      cortes: { Desayuno: '06:30', Almuerzo: '10:30', Merienda: '14:30', Cena: '16:30' },
+      comidaPersonal: [{ id: 'PERS-001', fecha: dt(0, 7, 20), depto: 'Enfermería', turno: 'Almuerzo', qty: 18, estado: 'Pendiente' }],
+      esterilizacion: [
+        { id: 'EST-001', fecha: dt(-1, 6, 0), equipo: 'Autoclave 1', carga: 'Kit apendicectomía', lote: 'EST-2411-01', temp: 134, min: 18, estado: 'Completado', indicador: 'Conforme' },
+        { id: 'EST-002', fecha: dt(0, 6, 30), equipo: 'Autoclave 1', carga: 'Kit artroscopia', lote: 'EST-2411-02', temp: 134, min: 18, estado: 'Completado', indicador: 'No conforme' },
+        { id: 'EST-003', fecha: dt(0, 9, 0), equipo: 'Autoclave 2', carga: 'Instrumental general', lote: 'EST-2411-03', temp: 121, min: 30, estado: 'En ciclo', indicador: 'Pendiente' }
+      ],
+      reactivos: [
+        { id: 'RE-1', nombre: 'Reactivo hematología (diluyente)', lote: 'RH-2409', vence: d(120), qty: 40, min: 30, unidad: 'pruebas' },
+        { id: 'RE-2', nombre: 'Reactivo química (kit 6 parámetros)', lote: 'RQ-2410', vence: d(90), qty: 24, min: 25, unidad: 'pruebas' },
+        { id: 'RE-3', nombre: 'Tiras de orina', lote: 'TO-2408', vence: d(200), qty: 100, min: 40, unidad: 'tiras' }
+      ],
       listaEspera: [{ id: 'LE-0001', pac: 'P-1004', med: 'M2', motivo: 'Dolor torácico', fecha: dt(0, 8, 5), estado: 'En espera' }],
       kits: [
         { id: 'K1', nombre: 'Kit apendicectomía', items: [{ prod: 'I11', qty: 2 }, { prod: 'I10', qty: 4 }, { prod: 'I12', qty: 10 }, { prod: 'I09', qty: 2 }, { prod: 'I03', qty: 2 }] },
@@ -112,10 +128,10 @@ window.Z = window.Z || {};
         { id: 'S02', nombre: 'Día de hospitalización · habitación individual', precio: 120, iva: false, area: 'Hospitalización' },
         { id: 'S03', nombre: 'Día de UCI', precio: 450, iva: false, area: 'Hospitalización' },
         { id: 'S04', nombre: 'Honorarios médicos · visita', precio: 35, iva: false, area: 'Hospitalización' },
-        { id: 'S05', nombre: 'Hematología completa', precio: 12, iva: false, area: 'Laboratorio' },
-        { id: 'S06', nombre: 'Química sanguínea (6 parámetros)', precio: 18, iva: false, area: 'Laboratorio' },
-        { id: 'S07', nombre: 'Rayos X de tórax PA', precio: 25, iva: false, area: 'Imagenología' },
-        { id: 'S08', nombre: 'Ecografía abdominal', precio: 45, iva: false, area: 'Imagenología' },
+        { id: 'S05', nombre: 'Hematología completa', precio: 12, iva: false, area: 'Laboratorio', muestra: 'Sangre total (EDTA)', ref: 'Hb 12–16 g/dl · Leucocitos 4.500–11.000/mm³ · Plaquetas 150.000–450.000' },
+        { id: 'S06', nombre: 'Química sanguínea (6 parámetros)', precio: 18, iva: false, area: 'Laboratorio', muestra: 'Suero', ref: 'Glicemia 70–100 mg/dl · Urea 15–45 · Creatinina 0,6–1,3 · Colesterol < 200' },
+        { id: 'S07', nombre: 'Rayos X de tórax PA', precio: 25, iva: false, area: 'Imagenología', muestra: 'No aplica (imagen)', ref: 'Campos pulmonares libres, silueta cardíaca normal' },
+        { id: 'S08', nombre: 'Ecografía abdominal', precio: 45, iva: false, area: 'Imagenología', muestra: 'No aplica (imagen)', ref: 'Órganos de aspecto ecográfico normal' },
         { id: 'S09', nombre: 'Derecho de quirófano · 1 hora', precio: 280, iva: false, area: 'Quirófano' },
         { id: 'S10', nombre: 'Alimentación de acompañante', precio: 9, iva: true, area: 'Cocina' },
         { id: 'S11', nombre: 'Kit de admisión y aseo personal', precio: 6, iva: true, area: 'Admisión' }

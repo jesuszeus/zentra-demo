@@ -9,12 +9,12 @@
   };
   const examenes = () => S.s.servicios.filter(x => ['Laboratorio', 'Imagenología'].includes(x.area)).map(x => x.nombre);
   const TURNOS = ['Desayuno', 'Almuerzo', 'Merienda', 'Cena'];
-  let fLab = '', tabCoc = 'comandas';
+  let fLab = '', tabCoc = 'comandas', tabLab = 'cola';
 
   function resultado(o, corregir) {
     U.editar({ title: (corregir ? 'Corregir resultado ' : 'Resultado ') + o.id, icon: 'badge-check', saveLabel: corregir ? 'Guardar corrección' : 'Validar y publicar', saveIcon: 'check',
       okMsg: corregir ? 'Resultado corregido · la historia muestra la corrección' : 'Resultado validado · ya aparece en la historia clínica',
-      intro: `<p class="text-sm font-bold mb-3">${h(o.examen)} · ${h(S.pac(o.pac).nombre)}</p>`,
+      intro: `<p class="text-sm font-bold mb-1">${h(o.examen)} · ${h(S.pac(o.pac).nombre)}</p><p class="text-xs text-slate-500 mb-3">Referencia: ${h((S.s.servicios.find(z => z.nombre === o.examen) || {}).ref || '—')}</p>`,
       fields: [{ k: 'r', label: 'Resultado', type: 'textarea', rows: 4, req: true, span: true }], data: { r: o.resultado || RESULTADOS[o.examen] || 'Dentro de límites normales.' },
       onSave: (v) => S.estadoLab(o.id, 'Validada', v.r) });
   }
@@ -31,7 +31,8 @@
           ${U.kpi('En proceso', n('En proceso'), 'flask-conical', 'blue', 'En análisis')}
           ${U.kpi('Validadas', n('Validada'), 'badge-check', 'emerald', 'Visibles en la historia')}
         </div>
-        ${U.card('Cola de órdenes', `<div class="p-4 border-b border-slate-100 flex flex-wrap gap-2">${['', 'Pendiente', 'En proceso', 'Validada'].map(e => `<button class="${fLab === e ? 'btn-primary' : 'btn-ghost'} btn-sm" data-act="f" data-id="${e}">${e || 'Todas'}</button>`).join('')}</div>` +
+        ${U.tabs('lab', [{ id: 'cola', label: 'Cola de órdenes', icon: 'list' }].concat(Z.labExtra.tabList()), tabLab)}
+        ${tabLab !== 'cola' ? '<div id="lab-extra"></div>' : U.card('Cola de órdenes', `<div class="p-4 border-b border-slate-100 flex flex-wrap gap-2">${['', 'Pendiente', 'En proceso', 'Validada'].map(e => `<button class="${fLab === e ? 'btn-primary' : 'btn-ghost'} btn-sm" data-act="f" data-id="${e}">${e || 'Todas'}</button>`).join('')}</div>` +
           U.table(['Orden', 'Hora', 'Paciente', 'Origen', 'Examen', 'Estado', 'Resultado', ''],
           lista.map(x => `<tr><td class="mono">${x.id}</td><td class="mono">${F.hora(x.fecha)}</td><td class="font-semibold">${h(S.pac(x.pac).nombre)}</td><td>${h(x.origen)}</td><td>${h(x.examen)}</td><td>${U.badge(x.estado)}</td>
             <td class="text-xs max-w-[260px]">${h(x.resultado || '—')}</td>
@@ -39,8 +40,11 @@
               : x.estado === 'En proceso' ? U.rowActions([{ act: 'res', id: x.id, label: 'Resultado', icon: 'badge-check', cls: 'btn-primary' }])
               : U.rowActions([{ act: 'corr', id: x.id, icon: 'pencil', title: 'Corregir resultado' }, { act: 'pdf', id: x.id, icon: 'mail', title: 'Enviar' }])}</td></tr>`), 'Sin órdenes'),
           { icon: 'flask-conical', flush: true, right: `<div class="flex gap-2"><button class="btn-ghost btn-sm" data-act="lis">${U.icon('plug')} Conector LIS</button><button class="btn-primary btn-sm" data-act="nueva">${U.icon('plus')} Nueva orden</button></div>` })}`;
+      if (tabLab !== 'cola') Z.labExtra.render(tabLab, root.querySelector('#lab-extra'));
       root.onclick = (e) => {
+        const t = e.target.closest('[data-tab]'); if (t) { tabLab = t.dataset.tab.split(':')[1]; return Z.app.refresh(); }
         const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, x = o.find(y => y.id === id);
+        if (Z.labExtra.act(b, id)) return;
         ({
           f: () => { fLab = id; Z.app.refresh(); },
           nueva: () => U.editar({ title: 'Nueva orden de laboratorio', icon: 'flask-conical', saveLabel: 'Crear orden', okMsg: 'Orden creada',
@@ -48,7 +52,7 @@
                      { k: 'ex', label: 'Examen', type: 'select', span: true, options: examenes }],
             foot: '<p class="text-[11px] text-slate-500 mt-3">Si el paciente tiene una cuenta abierta, el examen se carga automáticamente a su cuenta.</p>',
             onSave: (v) => S.ordenLab(v.pac, v.ex) }),
-          muestra: () => { S.estadoLab(id, 'En proceso'); U.toast('Muestra tomada · etiqueta impresa (simulado)'); },
+          muestra: () => { S.estadoLab(id, 'En proceso'); Z.labExtra.etiqueta(x); },
           res: () => resultado(x, false),
           corr: () => resultado(x, true),
           pdf: () => U.soon('el resultado se envía en PDF al paciente y al médico tratante'),
@@ -70,7 +74,7 @@
           ${U.kpi('Despachadas', s.comandas.length - pend.length, 'check-circle-2', 'emerald')}
           ${U.kpi('Con alergias', pend.filter(c => c.alergias.length).length, 'alert-octagon', 'red', 'Requieren preparación aparte')}
         </div>
-        ${U.tabs('coc', [{ id: 'comandas', label: 'Comandas', icon: 'clipboard-list' }, { id: 'menu', label: 'Menú del día', icon: 'chef-hat' }, { id: 'hist', label: 'Despachadas', icon: 'history' }], tabCoc)}
+        ${U.tabs('coc', [{ id: 'comandas', label: 'Comandas', icon: 'clipboard-list' }, { id: 'menu', label: 'Menú del día', icon: 'chef-hat' }, { id: 'hist', label: 'Despachadas', icon: 'history' }].concat(Z.cocExtra.tabList()), tabCoc)}
         <div id="coc-body"></div>`;
       const body = root.querySelector('#coc-body');
       if (tabCoc === 'comandas') {
@@ -93,13 +97,14 @@
       } else if (tabCoc === 'menu') {
         body.innerHTML = U.card('Menú del día por dieta', U.table(['Dieta', 'Desayuno', 'Almuerzo', 'Cena', ''],
           s.menus.map(m => `<tr><td>${U.badge(m.dieta, 'cyan')}</td><td>${h(m.desayuno)}</td><td>${h(m.almuerzo)}</td><td>${h(m.cena)}</td><td>${U.rowActions([{ act: 'menu', id: m.dieta, icon: 'pencil', title: 'Editar' }])}</td></tr>`)), { icon: 'chef-hat', flush: true });
-      } else {
+      } else if (tabCoc === 'hist') {
         body.innerHTML = U.card('Comandas despachadas', U.table(['Comanda', 'Cama', 'Paciente', 'Dieta', 'Turno'],
           s.comandas.filter(c => c.estado === 'Despachada').map(c => `<tr><td class="mono">${c.id}</td><td>${h(c.cama)}</td><td>${h(S.pac(c.pac).nombre)}</td><td>${U.badge(c.dieta, 'cyan')}</td><td>${h(c.turno)}</td></tr>`), 'Ninguna todavía'), { icon: 'history', flush: true });
-      }
+      } else { Z.cocExtra.render(tabCoc, body); }
       root.onclick = (e) => {
         const t = e.target.closest('[data-tab]'); if (t) { tabCoc = t.dataset.tab.split(':')[1]; return Z.app.refresh(); }
         const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id;
+        if (Z.cocExtra.act(b, id)) return;
         ({
           desp: () => { S.despachar(id); U.toast('Comanda despachada'); },
           gen: () => U.editar({ title: 'Generar comandas', icon: 'refresh-cw', saveLabel: 'Generar', okMsg: 'Comandas generadas desde el censo',

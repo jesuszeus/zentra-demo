@@ -774,6 +774,7 @@
     estadoLab(id, estado, resultado) {
       const o = S.s.ordenesLab.find(x => x.id === id);
       const correccion = o.estado === 'Validada' && estado === 'Validada';
+      if (estado === 'En proceso') S._reactivoLab(o);
       o.estado = estado; if (resultado != null) o.resultado = resultado;
       if (estado === 'Validada') {
         S._hce(o.pac).evol.unshift({ fecha: now(), autor: 'Laboratorio', tipo: 'Resultado', nota: (correccion ? '[Corregido] ' : '') + o.examen + ': ' + o.resultado });
@@ -785,8 +786,64 @@
     },
 
     /* ---------- M09 · Cocina ---------- */
+    _consumirCocina(ref, raciones) {
+      const falta = [];
+      [['I13', 0.25 * raciones], ['I14', 0.2 * raciones]].forEach(([prod, q]) => {
+        q = +q.toFixed(2);
+        if (S.stock(prod, 'COC') < q) { falta.push(S.prod(prod).nombre.split(' · ')[0]); return; }
+        let r = q; const p = S.prod(prod);
+        p.lotes.filter(l => l.alm === 'COC').sort((a, b) => a.vence.localeCompare(b.vence)).forEach(l => { if (r <= 0) return; const t = Math.min(l.qty, r); l.qty = +(l.qty - t).toFixed(2); r = +(r - t).toFixed(2); S._kardex('Salida', prod, l.lote, +t.toFixed(2), 'COC', ref); });
+        p.lotes = p.lotes.filter(l => l.qty > 0); S._checkStock(prod);
+      });
+      if (falta.length) S.notificar('Cocina sin insumos', 'No hay existencia suficiente de ' + falta.join(', ') + ' para descargar ' + ref + '.', 'utensils', 'inventario');
+    },
+    comidaPersonal(depto, turno, qty) {
+      qty = +qty; if (!(qty > 0)) S.err('Indique las raciones');
+      const c = { id: 'PERS-' + pad(++S.s.seq.cpe, 3), fecha: now(), depto, turno, qty, estado: 'Pendiente' };
+      S.s.comidaPersonal.unshift(c);
+      S.audit('Cocina', 'Comida del personal solicitada: ' + qty + ' raciones ' + depto, c.id);
+      S.tx('Requisición de comida del personal · ' + depto, ['Cocina', 'Bitácora'], c.id); S.emit(); return c;
+    },
+    despacharPersonal(id) {
+      const c = S.s.comidaPersonal.find(x => x.id === id); c.estado = 'Despachada';
+      S._consumirCocina(id, c.qty);
+      S.audit('Cocina', 'Comida del personal despachada (' + c.qty + ')', id);
+      S.tx(c.qty + ' raciones para ' + c.depto, ['Cocina', 'Inventario', 'Kardex', 'Bitácora'], id); S.emit();
+    },
+    guardarCortes(d) {
+      Object.assign(S.s.cortes, d); S.audit('Cocina', 'Horarios de corte actualizados', 'CORTES'); S.tx('Horarios de corte de cocina actualizados', ['Cocina', 'Bitácora'], 'CORTES'); S.emit();
+    },
+
+    /* ---------- M10 · Esterilización ---------- */
+    iniciarCiclo(d) {
+      if (!d.lote) S.err('Indique el lote de la carga');
+      const c = { id: 'EST-' + pad(++S.s.seq.est, 3), fecha: now(), equipo: d.equipo, carga: d.carga, lote: d.lote, temp: d.temp, min: d.min, estado: 'En ciclo', indicador: 'Pendiente' };
+      S.s.esterilizacion.unshift(c);
+      S.audit('Lencería', 'Ciclo de esterilización iniciado: ' + c.carga + ' (' + c.lote + ')', c.id);
+      S.tx('Ciclo ' + c.id + ' en ' + c.equipo, ['Lencería', 'Esterilización', 'Bitácora'], c.id); S.emit(); return c;
+    },
+    cerrarCiclo(id, ind) {
+      const c = S.s.esterilizacion.find(x => x.id === id); c.estado = 'Completado'; c.indicador = ind;
+      S.audit('Lencería', 'Ciclo ' + id + ' cerrado: indicador ' + ind.toLowerCase(), id);
+      S.tx('Ciclo ' + id + ': ' + ind, ['Esterilización', 'Bitácora'], id);
+      if (ind === 'No conforme') S.notificar('Ciclo no conforme', id + ' (' + c.carga + ', lote ' + c.lote + ') debe reprocesarse.', 'alert-triangle', 'lenceria');
+      S.emit();
+    },
+    _reactivoLab(o) {
+      const r = S.s.reactivos.find(x => (/Hemat/.test(o.examen) && x.id === 'RE-1') || (/Qu[íi]mica/.test(o.examen) && x.id === 'RE-2'));
+      if (!r) return; r.qty = Math.max(0, r.qty - 1);
+      if (r.qty < r.min) S.notificar('Reactivo bajo mínimo', r.nombre + ': quedan ' + r.qty + ' (mínimo ' + r.min + ').', 'test-tubes', 'laboratorio');
+    },
+    reponerReactivo(id, qty, lote, vence) {
+      const r = S.s.reactivos.find(x => x.id === id); qty = +qty;
+      if (!(qty > 0) || !lote) S.err('Indique cantidad y lote');
+      r.qty += qty; r.lote = lote; r.vence = vence;
+      S.audit('Laboratorio', 'Reactivo repuesto: ' + r.nombre + ' +' + qty, id); S.tx('Reactivo ' + r.nombre + ' repuesto', ['Laboratorio', 'Bitácora'], id); S.emit();
+    },
+
     despachar(id) {
       const c = S.s.comandas.find(x => x.id === id); c.estado = 'Despachada';
+      S._consumirCocina(id, 1);
       S.audit('Cocina', 'Comanda despachada a cama ' + c.cama, id);
       S.tx('Comanda ' + id + ' despachada a cama ' + c.cama, ['Cocina', 'Hospitalización', 'Bitácora'], id);
       S.emit();
@@ -875,21 +932,29 @@
     },
     avanzarOT(id, tecnico) {
       const ot = S.s.ordenesTrabajo.find(x => x.id === id);
-      if (ot.estado === 'Reportada') { if (!tecnico) S.err('Asigne un técnico'); ot.tecnico = tecnico; ot.estado = 'Asignada'; }
+      if (ot.estado === 'Reportada') ot.estado = 'Aprobada';
+      else if (ot.estado === 'Aprobada') { if (!tecnico) S.err('Asigne un técnico'); ot.tecnico = tecnico; ot.estado = 'Asignada'; }
       else if (ot.estado === 'Asignada') ot.estado = 'En proceso';
       S.audit('Mantenimiento', 'OT → ' + ot.estado + (tecnico ? ' (' + tecnico + ')' : ''), id);
       S.tx(id + ': ' + ot.estado, ['Mantenimiento', 'Bitácora'], id);
       S.emit();
     },
-    cerrarOT(id, costo, solucion) {
+    cerrarOT(id, costo, solucion, repuestos, costoRep) {
       const ot = S.s.ordenesTrabajo.find(x => x.id === id);
       if (!solucion) S.err('Describa la solución');
-      ot.estado = 'Cerrada'; ot.costo = +costo || 0; ot.solucion = solucion;
-      const eq = S.s.activos.find(a => a.id === ot.activo); eq.costo = (eq.costo || 0) + ot.costo;
+      ot.estado = 'Cerrada'; ot.costo = +costo || 0; ot.solucion = solucion; ot.repuestos = repuestos || ''; ot.costoRep = +costoRep || 0;
+      const eq = S.s.activos.find(a => a.id === ot.activo); eq.costo = (eq.costo || 0) + ot.costo + ot.costoRep;
       if (ot.tipo === 'Preventivo') { const n = new Date(); n.setDate(n.getDate() + 90); eq.prox = n.toISOString().slice(0, 10); }
-      S.audit('Mantenimiento', 'OT cerrada · costo $' + ot.costo, id);
+      S.audit('Mantenimiento', 'OT cerrada · mano de obra $' + ot.costo + (ot.costoRep ? ' · repuestos $' + ot.costoRep : ''), id);
       S.tx(id + ' cerrada · ' + eq.nombre, ['Mantenimiento', 'Reportes', 'Bitácora'], id);
       S.emit();
+    },
+    generarPreventivas() {
+      const lim = new Date(); lim.setDate(lim.getDate() + 7); const l = lim.toISOString().slice(0, 10); let n = 0;
+      S.s.activos.filter(a => a.prox <= l && !S.s.ordenesTrabajo.some(o => o.activo === a.id && o.tipo === 'Preventivo' && o.estado !== 'Cerrada')).forEach(a => {
+        S.crearOT({ activo: a.id, tipo: 'Preventivo', prioridad: 'Media', desc: 'Mantenimiento preventivo programado' }); n++; });
+      if (!n) S.err('No hay equipos con preventivo vencido o por vencer en 7 días sin orden abierta');
+      return n;
     },
 
     /* ---------- M16 · Configuración ---------- */
