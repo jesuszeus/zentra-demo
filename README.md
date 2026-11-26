@@ -3,8 +3,7 @@
 Maqueta navegable de Zentra para la Policlínica D'Empaire. **Datos ficticios, nada se guarda**: todo vive en memoria y
 al recargar la página vuelve al estado inicial.
 
-- Especificación (SDD): `openspec/changes/demo-navegable/` y `openspec/changes/demo-editable/`
-- Publicada en: `https://jesuszeus.github.io/zentra-docs/demo/` (una vez subida a `main`)
+- Publicada en: `https://jesuszeus.github.io/zentra-demo/`
 
 ## Cómo abrirla
 
@@ -99,14 +98,9 @@ demo/
     └── views/        una vista por módulo
 ```
 
-## Publicar en GitHub Pages
+## Publicación
 
-El repositorio ya sirve sus páginas desde `main`. Basta con subir la carpeta `demo/`:
+GitHub Pages: Settings → Pages → *Deploy from a branch* → `main` / `(root)`.
 
-```bash
-git add demo openspec
-git commit -m "Agregar demo navegable de Zentra (SDD)"
-git push origin main
-```
-
-Si Pages no estuviera activo: GitHub → Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
+Este repositorio es solo la copia publicable de la demo. Los cambios se hacen en el repositorio del proyecto y se
+envían aquí, así que no conviene editar archivos directamente en GitHub.
