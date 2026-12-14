@@ -17,13 +17,58 @@
 
   function nuevaReq(prodId) {
     const p = prodId ? S.prod(prodId) : null;
-    U.editar({ title: 'Nueva requisición', icon: 'clipboard-list', saveLabel: 'Enviar a aprobación', saveIcon: 'send', okMsg: 'Requisición enviada a aprobación',
-      fields: [{ k: 'depto', label: 'Departamento solicitante', type: 'select', options: ['Farmacia', 'Pabellón', 'Hospitalización', 'Cocina', 'Laboratorio'], span: true },
-               { k: 'prod', label: 'Producto', type: 'select', span: true, options: () => S.s.productos.map(x => ({ v: x.id, l: x.nombre + ' · exist. ' + S.stock(x.id) + ' / mín. ' + x.min })) },
-               { k: 'qty', label: 'Cantidad', type: 'number', min: 1, req: true }],
-      data: { depto: p && p.cat === 'Alimentos' ? 'Cocina' : 'Farmacia', prod: prodId, qty: p ? Math.max(p.min * 2 - S.stock(p.id), 10) : 20 },
-      foot: '<p class="text-[11px] text-slate-500 mt-3">Al aprobarla, Zentra pide cotización a todos los proveedores que ofrecen el producto y arma el comparativo.</p>',
-      onSave: (v) => { S.crearRequisicion(v.depto, [{ prod: v.prod, qty: v.qty }]); tab = 'req'; if (Z.app.current !== 'compras' && Z.app.can('compras')) Z.app.go('compras'); } });
+    const deptoDef = p && p.cat === 'Alimentos' ? 'Cocina' : 'Farmacia';
+    const qtyDef = p ? Math.max(p.min * 2 - S.stock(p.id), 10) : 20;
+    const opts = (sel) => S.s.productos.map(x => ({ v: x.id, l: x.nombre + ' · exist. ' + S.stock(x.id) + ' / mín. ' + x.min }));
+    const fila = (sel, q) => `<div class="grid grid-cols-12 gap-2 items-center req-row">
+      <select class="input col-span-8 req-p">${U.options(opts(), sel)}</select>
+      <input type="number" min="1" value="${q || 10}" class="input col-span-3 req-q" title="Cantidad">
+      <button type="button" class="btn-ghost btn-sm col-span-1 req-del justify-center" title="Quitar">${U.icon('x')}</button>
+    </div>`;
+    U.modal({
+      title: 'Nueva requisición', icon: 'clipboard-list', wide: true,
+      body: `<div class="space-y-4">
+        ${U.field('Departamento solicitante', `<select id="req-depto" class="input">${U.options(['Farmacia', 'Pabellón', 'Hospitalización', 'Cocina', 'Laboratorio'], deptoDef)}</select>`)}
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="field-label !mb-0">Medicamentos e insumos solicitados</span>
+            <button type="button" id="req-add" class="btn-ghost btn-sm">${U.icon('plus')} Agregar otro producto</button>
+          </div>
+          <div id="req-items" class="space-y-2">${fila(prodId || S.s.productos[0].id, qtyDef)}</div>
+        </div>
+        <p class="text-[11px] text-slate-500">Al aprobarla, Zentra pide cotización a los proveedores que ofrecen los productos de la requisición y arma el comparativo.</p>
+        <p data-err class="hidden text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>
+      </div>`,
+      onOpen(b) {
+        U.icons();
+        const box = b.querySelector('#req-items');
+        b.querySelector('#req-add').onclick = () => { box.insertAdjacentHTML('beforeend', fila(S.s.productos[0].id, 10)); U.icons(); };
+        box.onclick = (e) => {
+          const d = e.target.closest('.req-del');
+          if (d && box.querySelectorAll('.req-row').length > 1) d.closest('.req-row').remove();
+        };
+      },
+      actions: [{ label: 'Cancelar' }, {
+        label: 'Enviar a aprobación', primary: true, icon: 'send',
+        onClick: (b) => {
+          const map = {};
+          [...b.querySelectorAll('.req-row')].forEach(r => {
+            const id = r.querySelector('.req-p').value, q = +r.querySelector('.req-q').value;
+            map[id] = (map[id] || 0) + q;
+          });
+          const items = Object.keys(map).map(id => ({ prod: id, qty: map[id] }));
+          try {
+            S.crearRequisicion(b.querySelector('#req-depto').value, items);
+            tab = 'req'; U.toast('Requisición enviada a aprobación');
+            if (Z.app.current !== 'compras' && Z.app.can('compras')) Z.app.go('compras');
+          } catch (e) {
+            if (!e.demo) throw e;
+            const err = b.querySelector('[data-err]'); err.textContent = e.message; err.classList.remove('hidden');
+            return false;
+          }
+        }
+      }]
+    });
   }
   function proveedor(p) {
     U.editar({ title: p ? 'Editar proveedor' : 'Nuevo proveedor', icon: 'factory', okMsg: p ? 'Proveedor actualizado' : 'Proveedor creado',
@@ -65,26 +110,50 @@
     if (!conCot.length) { body.innerHTML = U.card('Comparativo de cotizaciones', '<p class="text-center text-sm text-slate-400 py-8">Aún no hay cotizaciones. Apruebe una requisición para solicitarlas.</p>'); return; }
     if (!reqSel || !conCot.some(r => r.id === reqSel)) reqSel = (conCot.find(r => r.estado === 'En cotización') || conCot[0]).id;
     const r = conCot.find(x => x.id === reqSel), cots = s.cotizaciones.filter(c => c.req === r.id);
-    const totales = cots.map(S.totalCot), min = Math.min.apply(null, totales);
     const abierta = r.estado === 'En cotización';
+    const cubiertos = new Set((r.ocs || []).flatMap(oid => (s.ordenes.find(o => o.id === oid) || { items: [] }).items.map(i => i.prod)));
+    const visItems = abierta ? r.items.filter(it => !cubiertos.has(it.prod)) : r.items;
+    const visCots = abierta ? cots.filter(c => c.estado === 'Recibida' && c.items.some(i => !cubiertos.has(i.prod))) : cots;
+    const sumVis = (c) => c.items.filter(i => !abierta || !cubiertos.has(i.prod)).reduce((a, i) => a + i.qty * i.costo, 0);
+    const totales = visCots.map(sumVis);
+    const compTot = visCots.filter(c => visItems.every(it => c.items.some(i => i.prod === it.prod))).map(sumVis);
+    const min = compTot.length ? Math.min.apply(null, compTot) : Math.min.apply(null, totales);
+    const yaPed = (r.ocs || []).map(oid => { const o = s.ordenes.find(x => x.id === oid); return o ? `${o.id} (${o.items.map(i => h(S.prod(i.prod).nombre)).join(', ')})` : oid; });
     body.innerHTML = U.card('Comparativo de cotizaciones', `
       <div class="p-4 border-b border-slate-100 flex flex-wrap items-center gap-3">
         <select id="cmp-r" class="input !w-auto min-w-[260px]">${conCot.map(x => `<option value="${x.id}" ${x.id === reqSel ? 'selected' : ''}>${x.id} · ${h(x.depto)} · ${x.estado}</option>`).join('')}</select>
-        ${U.badge(r.estado)}<span class="text-xs text-slate-500">${cots.length} cotizaciones · el menor total aparece resaltado</span>
+        ${U.badge(r.estado)}<span class="text-xs text-slate-500">${visCots.length} cotizaciones${abierta && cubiertos.size ? ' · mostrando solo ítems pendientes' : ' · si un proveedor no ofrece un ítem, puede adjudicar de forma parcial'}</span>
       </div>
+      ${abierta && yaPed.length ? `<div class="px-4 py-2 bg-emerald-50 border-b border-emerald-100 text-xs text-emerald-800">Ya solicitados: ${yaPed.join(' · ')}</div>` : ''}
       <div class="table-wrap"><table class="ztable">
-        <thead><tr><th>Concepto</th>${cots.map((c, i) => `<th class="text-center ${totales[i] === min ? '!bg-emerald-50 !text-emerald-700' : ''}">${h(S.prov(c.prov).nombre)}<div class="normal-case tracking-normal font-semibold text-slate-400">${c.id} · ${U.badge(c.estado === 'Recibida' ? 'Cotizada' : c.estado, c.estado === 'Adjudicada' ? 'green' : c.estado === 'Descartada' ? 'slate' : 'blue')}</div></th>`).join('')}</tr></thead>
+        <thead><tr><th>Concepto</th>${visCots.map((c, i) => {
+          const nPend = c.items.filter(x => !abierta || !cubiertos.has(x.prod)).length;
+          const comp = nPend === visItems.length;
+          return `<th class="text-center ${comp && totales[i] === min ? '!bg-emerald-50 !text-emerald-700' : ''}">${h(S.prov(c.prov).nombre)}
+            <div class="normal-case tracking-normal font-semibold text-slate-400">${c.id} · ${U.badge(c.estado === 'Recibida' ? 'Cotizada' : c.estado, c.estado === 'Adjudicada' ? 'green' : c.estado === 'Descartada' ? 'slate' : 'blue')} ${comp ? U.badge('Completa', 'green') : U.badge('Parcial ' + nPend + '/' + visItems.length, 'amber')}</div></th>`;
+        }).join('')}</tr></thead>
         <tbody>
-          ${r.items.map(it => `<tr><td class="font-semibold">${h(S.prod(it.prod).nombre)}<div class="text-[11px] text-slate-400">Cantidad ${it.qty} · precio de lista ${F.usd(S.prod(it.prod).precio)}</div></td>${cots.map((c, i) => {
-            const x = c.items.find(y => y.prod === it.prod), best = Math.min.apply(null, cots.map(cc => cc.items.find(y => y.prod === it.prod).costo));
-            return `<td class="text-center ${totales[i] === min ? 'bg-emerald-50/40' : ''}"><span class="${x.costo === best ? 'text-emerald-700 font-black' : ''}">${F.usd(x.costo)}</span> <span class="text-slate-400 text-xs">c/u</span>
-              <div class="text-xs text-slate-500">Línea ${F.usd(x.costo * x.qty)}</div>${c.estado === 'Recibida' ? `<button class="link text-[11px]" data-act="precio" data-c="${c.id}" data-p="${it.prod}">editar precio</button>` : ''}</td>`; }).join('')}</tr>`).join('')}
-          <tr class="bg-slate-50"><td class="font-black">Total cotizado</td>${cots.map((c, i) => `<td class="text-center"><b class="text-lg">${F.usd(totales[i])}</b><div>${totales[i] === min ? U.badge('Más económico', 'green') : '<span class="text-xs text-amber-700 font-bold">+ ' + F.usd(totales[i] - min) + ' (+' + ((totales[i] / min - 1) * 100).toFixed(1) + ' %)</span>'}</div></td>`).join('')}</tr>
-          <tr><td class="font-semibold">Plazo de entrega</td>${cots.map(c => `<td class="text-center">${c.entrega} días</td>`).join('')}</tr>
-          <tr><td class="font-semibold">Condición de pago</td>${cots.map(c => `<td class="text-center">${h(c.pago)}</td>`).join('')}</tr>
-          <tr><td class="font-semibold">Calificación</td>${cots.map(c => `<td class="text-center">${estrellas(S.prov(c.prov).calif)}</td>`).join('')}</tr>
-          <tr><td class="font-semibold">Cumplimiento de entrega</td>${cots.map(c => { const k = S.cumplimiento(c.prov); return `<td class="text-center">${k == null ? '<span class="text-slate-400">sin historial</span>' : k + ' %'}</td>`; }).join('')}</tr>
-          ${abierta ? `<tr><td></td>${cots.map(c => `<td class="text-center"><button class="btn-primary btn-sm" data-act="adj" data-c="${c.id}">${U.icon('check')} Adjudicar</button></td>`).join('')}</tr>` : ''}
+          ${visItems.map(it => {
+            const preciosIt = visCots.map(cc => cc.items.find(y => y.prod === it.prod)).filter(Boolean).map(y => y.costo);
+            const best = preciosIt.length ? Math.min.apply(null, preciosIt) : 0;
+            return `<tr><td class="font-semibold">${h(S.prod(it.prod).nombre)}<div class="text-[11px] text-slate-400">Cantidad ${it.qty} · precio de lista ${F.usd(S.prod(it.prod).precio)}</div></td>${visCots.map((c, i) => {
+              const x = c.items.find(y => y.prod === it.prod);
+              if (!x) return `<td class="text-center text-xs text-slate-400 italic">— No ofrece —</td>`;
+              const comp = visItems.every(v => c.items.some(y => y.prod === v.prod));
+              return `<td class="text-center ${comp && totales[i] === min ? 'bg-emerald-50/40' : ''}"><span class="${x.costo === best ? 'text-emerald-700 font-black' : ''}">${F.usd(x.costo)}</span> <span class="text-slate-400 text-xs">c/u</span>
+                <div class="text-xs text-slate-500">Línea ${F.usd(x.costo * x.qty)}</div>${c.estado === 'Recibida' ? `<button class="link text-[11px]" data-act="precio" data-c="${c.id}" data-p="${it.prod}">editar precio</button>` : ''}</td>`;
+            }).join('')}</tr>`;
+          }).join('')}
+          <tr class="bg-slate-50"><td class="font-black">Total cotizado</td>${visCots.map((c, i) => {
+            const nPend = c.items.filter(x => !abierta || !cubiertos.has(x.prod)).length;
+            const comp = nPend === visItems.length;
+            return `<td class="text-center"><b class="text-lg">${F.usd(totales[i])}</b><div>${!comp ? U.badge('Solo ' + nPend + ' de ' + visItems.length + ' ítems', 'amber') : (totales[i] === min ? U.badge('Más económico', 'green') : '<span class="text-xs text-amber-700 font-bold">+ ' + F.usd(totales[i] - min) + ' (+' + ((totales[i] / min - 1) * 100).toFixed(1) + ' %)</span>')}</div></td>`;
+          }).join('')}</tr>
+          <tr><td class="font-semibold">Plazo de entrega</td>${visCots.map(c => `<td class="text-center">${c.entrega} días</td>`).join('')}</tr>
+          <tr><td class="font-semibold">Condición de pago</td>${visCots.map(c => `<td class="text-center">${h(c.pago)}</td>`).join('')}</tr>
+          <tr><td class="font-semibold">Calificación</td>${visCots.map(c => `<td class="text-center">${estrellas(S.prov(c.prov).calif)}</td>`).join('')}</tr>
+          <tr><td class="font-semibold">Cumplimiento de entrega</td>${visCots.map(c => { const k = S.cumplimiento(c.prov); return `<td class="text-center">${k == null ? '<span class="text-slate-400">sin historial</span>' : k + ' %'}</td>`; }).join('')}</tr>
+          ${abierta ? `<tr><td></td>${visCots.map(c => `<td class="text-center">${c.estado === 'Recibida' ? `<button class="btn-primary btn-sm" data-act="adj" data-c="${c.id}">${U.icon('check')} Adjudicar</button>` : ''}</td>`).join('')}</tr>` : ''}
         </tbody></table></div>`, { icon: 'scale', flush: true });
   }
 
@@ -158,9 +227,13 @@
             intro: `<p class="text-sm mb-4">${h(S.prod(b.dataset.p).nombre)} · ${h(S.prov(s.cotizaciones.find(c => c.id === b.dataset.c).prov).nombre)}</p>`,
             fields: [{ k: 'c', label: 'Costo unitario cotizado (USD)', type: 'number', step: '0.01', min: 0.01, req: true, span: true }], data: { c: s.cotizaciones.find(c => c.id === b.dataset.c).items.find(i => i.prod === b.dataset.p).costo },
             onSave: (v) => S.editarCotizacion(b.dataset.c, b.dataset.p, v.c) }),
-          adj: () => { const c = s.cotizaciones.find(x => x.id === b.dataset.c), tot = S.totalCot(c), min = Math.min.apply(null, s.cotizaciones.filter(x => x.req === c.req).map(S.totalCot));
+          adj: () => { const c = s.cotizaciones.find(x => x.id === b.dataset.c), r = s.requisiciones.find(x => x.id === c.req);
+            const cub = new Set((r.ocs || []).flatMap(oid => (s.ordenes.find(o => o.id === oid) || { items: [] }).items.map(i => i.prod)));
+            const sumP = (q) => q.items.filter(i => !cub.has(i.prod)).reduce((a, i) => a + i.qty * i.costo, 0);
+            const tot = sumP(c), cands = s.cotizaciones.filter(x => x.req === c.req && x.estado === 'Recibida' && sumP(x) > 0).map(sumP);
+            const min = cands.length ? Math.min.apply(null, cands) : tot;
             U.confirm('Adjudicar a ' + h(S.prov(c.prov).nombre), `Se genera la orden de compra por <b>${F.usd(tot)}</b> con entrega en ${c.entrega} días y pago ${h(c.pago)}.` + (tot > min + 0.005 ? `<br><br><span class="text-amber-700 font-bold">Atención: no es la cotización más económica (la mejor es ${F.usd(min)}). Quedará registrado en la bitácora.</span>` : ''),
-              () => U.run(() => S.adjudicar(c.req, c.id), (oc) => 'Orden ' + oc.id + ' generada al precio cotizado') && (tab = 'oc', Z.app.refresh()), 'Adjudicar'); },
+              () => U.run(() => S.adjudicar(c.req, c.id), (oc) => 'Orden ' + oc.id + ' generada al precio cotizado') && (tab = r.estado === 'En cotización' ? 'cot' : 'oc', Z.app.refresh()), 'Adjudicar'); },
           recibir: () => recibir(s.ordenes.find(o => o.id === id)),
           cancelar: () => U.confirm('Cancelar ' + id, 'La orden se cancela y se notifica al proveedor.', () => U.run(() => S.cancelarOC(id), 'Orden cancelada'), 'Cancelar orden'),
           evaluar: () => evaluar(s.ordenes.find(o => o.id === id)),

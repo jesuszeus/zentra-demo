@@ -46,8 +46,15 @@
         <div class="pt-4 space-y-4 hidden" data-pane="S">
           ${U.field('Servicio', `<select id="cg-serv" class="input">${S.s.servicios.map(s => `<option value="${s.id}">${h(s.nombre)} · ${F.usd(s.precio)}${s.iva ? ' · IVA' : ''}</option>`).join('')}</select>`)}
           ${U.field('Cantidad', '<input id="cg-qs" type="number" min="1" value="1" class="input">')}
+          <div id="cg-ejec-box">${U.field('Personal que atendió al paciente', '<select id="cg-ejec" class="input"></select>')}<p class="text-[11px] text-slate-500 mt-1">Se registra al atender, no al facturar: de aquí sale el pago en nómina del personal.</p></div>
         </div>`,
       onOpen(b) {
+        const pintarEjec = () => {
+          const sid = b.querySelector('#cg-serv').value, lista = Z.ejecutores ? Z.ejecutores(sid) : [], box = b.querySelector('#cg-ejec-box');
+          box.classList.toggle('hidden', !lista.length);
+          b.querySelector('#cg-ejec').innerHTML = '<option value="">— Sin asignar —</option>' + U.options(lista.map(x => ({ v: x.id, l: x.nombre + ' · ' + x.cargo })), Z.ejecutorDefault(sid));
+        };
+        b.querySelector('#cg-serv').addEventListener('change', pintarEjec); pintarEjec();
         b.addEventListener('click', (e) => {
           const t = e.target.closest('[data-tab]'); if (!t) return;
           const id = t.dataset.tab.split(':')[1];
@@ -59,7 +66,7 @@
         const insumo = !b.querySelector('[data-pane="I"]').classList.contains('hidden');
         const r = insumo
           ? U.run(() => { S.cargarInsumo(c.id, b.querySelector('#cg-prod').value, b.querySelector('#cg-qi').value, b.querySelector('#cg-alm').value); return 1; }, 'Insumo cargado y descontado del inventario')
-          : U.run(() => { S.cargarServicio(c.id, b.querySelector('#cg-serv').value, b.querySelector('#cg-qs').value); return 1; }, 'Servicio cargado');
+          : U.run(() => { S.cargarServicio(c.id, b.querySelector('#cg-serv').value, b.querySelector('#cg-qs').value, false, b.querySelector('#cg-ejec').value || null); return 1; }, 'Servicio cargado');
         if (!r) return false;
       } }]
     });
@@ -94,7 +101,7 @@
     return `<div class="space-y-3">
       <div class="flex flex-wrap items-center gap-2"><span class="mono">${c.id}</span>${U.badge(c.tipo, 'cyan')}${U.badge(c.estado)}<span class="text-[11px] text-slate-400 ml-auto">Abierta ${F.fecha(c.abierta)}</span></div>
       ${U.table(['Concepto', { t: 'Cant.', cls: 'num' }, { t: 'Precio', cls: 'num' }, { t: 'Total', cls: 'num' }, ''],
-        c.items.map((i, ix) => `<tr><td>${i.t === 'I' ? U.icon('pill', 'w-3.5 h-3.5 inline text-violet-500 mr-1') : U.icon('stethoscope', 'w-3.5 h-3.5 inline text-blue-500 mr-1')}${h(i.desc)}${i.iva ? ' <span class="text-[10px] text-amber-600 font-bold">IVA</span>' : ''}${i.fase ? ' <span class="text-[10px] text-indigo-600 font-bold">' + h(i.fase) + '</span>' : ''}${i.lotes ? `<div class="mono">Lote ${i.lotes.map(l => h(l.lote)).join(', ')}</div>` : ''}</td><td class="num">${i.qty}</td><td class="num">${F.usd(i.precio)}</td><td class="num font-semibold">${F.usd(i.qty * i.precio)}</td>
+        c.items.map((i, ix) => `<tr><td>${i.t === 'I' ? U.icon('pill', 'w-3.5 h-3.5 inline text-violet-500 mr-1') : U.icon('stethoscope', 'w-3.5 h-3.5 inline text-blue-500 mr-1')}${h(i.desc)}${i.iva ? ' <span class="text-[10px] text-amber-600 font-bold">IVA</span>' : ''}${i.fase ? ' <span class="text-[10px] text-indigo-600 font-bold">' + h(i.fase) + '</span>' : ''}${i.ejecutor && S.emp ? `<div class="text-[11px] text-emerald-700 font-semibold">Atendió: ${h((S.emp(i.ejecutor) || {}).nombre || i.ejecutor)}</div>` : ''}${i.lotes ? `<div class="mono">Lote ${i.lotes.map(l => h(l.lote)).join(', ')}</div>` : ''}</td><td class="num">${i.qty}</td><td class="num">${F.usd(i.precio)}</td><td class="num font-semibold">${F.usd(i.qty * i.precio)}</td>
           <td class="text-right">${abierta ? `<button class="btn-ghost btn-sm" data-act="quitar" data-id="${c.id}" data-ix="${ix}" title="Quitar cargo">${U.icon('x')}</button>` : ''}</td></tr>`), 'Sin cargos todavía')}
       ${(c.anticipos || []).length ? `<div class="text-xs rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2">Anticipos recibidos: ${c.anticipos.map(a => F.usd(a.monto) + ' (' + h(a.medio) + ')').join(', ')} · saldo estimado <b>${F.usd(Math.max(0, t.total - c.anticipos.reduce((x, a) => x + a.monto, 0)))}</b></div>` : ''}${c.estado === 'Cerrada' ? `<p class="text-xs text-slate-500">Cuenta cerrada sin cargos${c.devuelto ? ' · anticipos devueltos ' + F.usd(c.devuelto) : ''}.</p>` : ''}
       <div class="flex flex-wrap items-center justify-between gap-3 pt-1">

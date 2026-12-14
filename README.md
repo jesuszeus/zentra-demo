@@ -20,6 +20,8 @@ al recargar la página vuelve al estado inicial.
 | enfermera | enf123 | Enfermería |
 | caja | caja123 | Caja y admisión |
 | almacen | alm123 | Almacén y compras |
+| rrhh | rrhh123 | Recursos humanos |
+| contador | cont123 | Contabilidad |
 
 **Doble factor:** administración y caja piden un código tras la clave. En la demo es `123456` (el cuadro tiene un botón "usar"). Se puede apagar en Configuración → Sesiones y accesos.
 
@@ -44,6 +46,10 @@ Todo cambio vive en memoria hasta recargar o pulsar **Reiniciar**.
 - **Inventario**: productos nuevos y editables, ajustes, transferencias.
 - **Compras**: requisiciones, aprobar o rechazar, recibir o cancelar órdenes, proveedores editables.
 - **Configuración**: usuarios, **permisos por rol** (casillas), tarifario, médicos, parámetros (tasa, IVA, IGTF, datos fiscales).
+
+## Del servicio atendido a la nómina
+
+Al **cargar un servicio** (consulta, consulta de enfermería, rayos X…) a la cuenta del paciente se elige el **personal que lo atendió** (se propone el usuario conectado si coincide con la función). Así no depende de quien imprime la factura. Al facturar se genera el asiento contable, y la parte del personal queda "por liquidar" en RRHH y nómina → Servicios atendidos; al procesar la quincena se paga y se contabiliza.
 
 ## Guion sugerido (20–25 min)
 
@@ -79,6 +85,9 @@ Consejos:
 | Compras | M12 | Requisición → aprobación → OC → recepción, proveedores |
 | Reportes | M14 | Gráficos y exportación simulada |
 | Lencería | M10 | Piezas, entregas a piso, lavandería, mermas |
+| Esterilización externa | M20 | Envíos a proveedor tercerizado con guía, recepción por lote con certificado e indicador, costo contabilizado |
+| Contabilidad | M18 | Asientos automáticos (facturas, compras, esterilización, nómina) con partida doble, plan de cuentas, balanza, asiento manual |
+| RRHH y nómina | M19 | Trabajadores, servicios atendidos por el personal, nómina quincenal, bono compensatorio con tasa BCV, archivo bancario .TXT |
 | Mantenimiento | M11 | Activos, preventivos, órdenes de trabajo |
 | Notificaciones | M02 | Campana con avisos generados por las operaciones |
 | Configuración | M16 + M01 | Usuarios, permisos editables, tarifario, médicos, parámetros, bitácora |

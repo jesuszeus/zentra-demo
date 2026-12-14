@@ -16,10 +16,13 @@
     { group: 'Administración', items: [
       { id: 'facturacion', label: 'Facturación y caja', icon: 'receipt', mod: 'M13' },
       { id: 'inventario', label: 'Inventario', icon: 'boxes', mod: 'M03' },
-      { id: 'compras', label: 'Compras y proveedores', icon: 'shopping-cart', mod: 'M12' }] },
+      { id: 'compras', label: 'Compras y proveedores', icon: 'shopping-cart', mod: 'M12' },
+      { id: 'contabilidad', label: 'Contabilidad', icon: 'landmark', mod: 'M18' },
+      { id: 'rrhh', label: 'RRHH y nómina', icon: 'users-round', mod: 'M19' }] },
     { group: 'Servicios de apoyo', items: [
       { id: 'cocina', label: 'Cocina y dietas', icon: 'utensils', mod: 'M09' },
       { id: 'lenceria', label: 'Lencería', icon: 'shirt', mod: 'M10' },
+      { id: 'esterilizacion', label: 'Esterilización externa', icon: 'flame', mod: 'M20' },
       { id: 'mantenimiento', label: 'Mantenimiento', icon: 'wrench', mod: 'M11' }] },
     { group: 'Gerencia', items: [
       { id: 'reportes', label: 'Reportes', icon: 'bar-chart-3', mod: 'M14' },
